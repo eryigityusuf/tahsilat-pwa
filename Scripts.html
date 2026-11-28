@@ -3,7 +3,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='108';
+const PWA_BUILD='109';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const SUPABASE_API='https://yrhirwtwokzmixfbjlde.supabase.co/functions/v1/tahsilat-api';
 const IDLE_SESSION_MS=30*60*1000;
@@ -780,9 +780,9 @@ function staffAccrualTotals(commitments,sort){
 function toggleStaffAccrualDetail(button){const key=button.dataset.person;const detail=document.getElementById(button.getAttribute('aria-controls'));if(!detail)return;const expanded=detail.classList.toggle('hidden')===false;if(expanded===showAllStaffAccrualDetails)staffAccrualDetailOverrides.delete(key);else staffAccrualDetailOverrides.add(key);button.setAttribute('aria-expanded',String(expanded));button.textContent=expanded?'Detayı gizle':'Detay göster'}
 function toggleAllStaffAccrualDetails(){showAllStaffAccrualDetails=!showAllStaffAccrualDetails;staffAccrualDetailOverrides.clear();renderExpense('staff');$('#staffAccrualAllDetails')?.focus()}
 function staffAccrualSummaryTable(commitments,sort,detailHeaders,recordRow){
-  const paged=pageData('staff-commitments',staffAccrualTotals(commitments,sort));
+  const people=staffAccrualTotals(commitments,sort);const paged=pageData('staff-commitments',people);
   const rows=paged.items.flatMap((person,index)=>{const id='staffAccrualDetails-'+state.pages['staff-commitments']+'-'+index;const expanded=showAllStaffAccrualDetails!==staffAccrualDetailOverrides.has(person.key);const summary=`<tr class="staff-accrual-summary-row"><td><strong>${esc(person.name)}</strong><small>${person.items.length} tahakkuk kalemi</small></td><td class="money">${money(person.total)}</td><td class="money income-cell">${money(person.paid)}</td><td class="money ${person.remaining>0?'expense-cell':''}">${money(person.remaining)}</td><td><button type="button" class="btn tiny secondary" data-person="${esc(person.key)}" aria-controls="${id}" aria-expanded="${expanded}" onclick="toggleStaffAccrualDetail(this)">${expanded?'Detayı gizle':'Detay göster'}</button></td></tr>`;const detail=`<tr id="${id}" class="staff-accrual-detail-row ${expanded?'':'hidden'}"><td colspan="5"><div class="staff-accrual-detail-panel">${table(detailHeaders,person.items.map(recordRow),'Tahakkuk detayı bulunamadı.','staff-accrual-detail')}</div></td></tr>`;return [summary,detail]});
-  const toggle=paged.items.length?`<div class="staff-accrual-summary-toolbar"><div><strong>Personel bazında tahakkuk toplamları</strong><span>${paged.total} personel · ${commitments.length} tahakkuk kalemi</span></div><button id="staffAccrualAllDetails" type="button" class="btn secondary" aria-pressed="${showAllStaffAccrualDetails}" onclick="toggleAllStaffAccrualDetails()">${showAllStaffAccrualDetails?'Tüm detayları gizle':'Tüm detayları göster'}</button></div>`:'';
+  const toggle=paged.items.length?`<div class="staff-accrual-summary-toolbar"><div><strong>Personel bazında tahakkuk toplamları</strong><span>${people.length} personel · ${commitments.length} tahakkuk kalemi</span></div><button id="staffAccrualAllDetails" type="button" class="btn secondary" aria-pressed="${showAllStaffAccrualDetails}" onclick="toggleAllStaffAccrualDetails()">${showAllStaffAccrualDetails?'Tüm detayları gizle':'Tüm detayları göster'}</button></div>`:'';
   return toggle+table(['Personel','Toplam tahakkuk','Ödenen','Kalan','Detay'],rows,'Gösterilecek personel tahakkuku bulunamadı.','staff-accrual-summary')+paged.controls;
 }
 function renderExpense(kind){
