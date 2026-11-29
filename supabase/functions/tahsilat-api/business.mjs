@@ -1417,10 +1417,9 @@ function collectionFxMeta_(payload, account, tlAmount) {
   if (['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabında yalnızca USD veya EUR kullanılabilir.');
   if (String(account.values[7] || currency).toUpperCase() !== currency) throw new Error('Tahsilat para birimi seçilen döviz hesabıyla eşleşmiyor.');
   const foreignAmount = positiveNumber_(payload.foreignAmount, currency + ' tutarı');
-  const exchangeRate = positiveNumber_(payload.exchangeRate, currency + ' kuru');
-  const calculated = Math.round(foreignAmount * exchangeRate * 100) / 100;
-  if (Math.abs(calculated - tlAmount) > 0.02) throw new Error('TL karşılığı, döviz tutarı × kur ile eşleşmelidir. Hesaplanan: ' + moneyText_(calculated));
-  return { currency:currency, foreignAmount:foreignAmount, exchangeRate:exchangeRate };
+  positiveNumber_(payload.exchangeRate, currency + ' kuru');
+  const effectiveRate = Math.round((tlAmount / foreignAmount) * 10000) / 10000;
+  return { currency:currency, foreignAmount:foreignAmount, exchangeRate:effectiveRate };
 }
 
 function collectionCheckMeta_(payload, account) {

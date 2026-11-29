@@ -6,7 +6,9 @@ import { createBusiness } from '../supabase/functions/tahsilat-api/business.mjs'
 const client=fs.readFileSync(new URL('../Scripts.html',import.meta.url),'utf8');
 assert.match(client,/\['USD','EUR'\]/,'Döviz hesabı açılırken USD ve EUR seçilebilmeli.');
 assert.match(client,/Euro mevcudu/,'Kasa özetinde Euro mevcudu ayrı gösterilmeli.');
-assert.match(client,/Tahsilatın TL karşılığı, \$\{currency\} tutarı/,'Tahsilat formu seçilen döviz hesabının para birimini kullanmalı.');
+assert.match(client,/\$\{currency\} tutarı × kur ile TL otomatik hesaplanır/,'Tahsilat formu seçilen döviz hesabının para birimini kullanmalı.');
+assert.match(client,/function updateCollectionExchangeRate/,'Hesaplanan TL tahsilatı elle değiştirildiğinde efektif kur güncellenmeli.');
+assert.match(client,/\$\('#fAmount'\)\.readOnly=false/,'Döviz tahsilatında TL karşılığı düzenlenebilir olmalı.');
 
 const token='euro-fx-session';
 const future=new Date(Date.now()+60_000).toISOString();
@@ -27,7 +29,7 @@ const runtime=makeRuntime(snapshot);
 const business=createBusiness(runtime);
 
 business.call('saveCashAccount',[token,{name:'Yeni Euro Hesabı',type:'DÖVİZ',openingBalance:3500,currency:'EUR',openingForeign:100,openingRate:35,note:'EUR açılışı'}]);
-business.call('saveCollection',[token,{pledgeId:'TAA-EUR',amount:3500,date:'2026-11-29',method:'Banka',accountId:'HSP-EUR',currency:'EUR',foreignAmount:100,exchangeRate:35,note:'Euro tahsilatı'}]);
+business.call('saveCollection',[token,{pledgeId:'TAA-EUR',amount:3475,date:'2026-11-29',method:'Banka',accountId:'HSP-EUR',currency:'EUR',foreignAmount:100,exchangeRate:35,note:'Elle düzenlenmiş Euro tahsilatı'}]);
 business.call('saveAccountTransfer',[token,{sourceAccountId:'HSP-EUR',targetAccountId:'HSP-NAKIT',amount:1750,date:'2026-11-29',sourceForeign:50,sourceRate:35,note:'Euro kasadan nakde aktarım'}]);
 
 const patches=runtime.patch().rows;
@@ -39,8 +41,8 @@ assert.equal(newAccount?.[8],100,'Euro açılış mevcudu korunmalı.');
 assert.equal(newAccount?.[3],3500,'Euro açılışı kur üzerinden TL karşılığına dönüşmeli.');
 assert.equal(collection?.[22],'EUR','Euro tahsilatının para birimi kaydedilmeli.');
 assert.equal(collection?.[23],100,'Euro tahsilatının döviz tutarı kaydedilmeli.');
-assert.equal(collection?.[24],35,'Euro tahsilatının kuru kaydedilmeli.');
-assert.equal(collection?.[7],3500,'Euro tahsilatı TL karşılığıyla işlenmeli.');
+assert.equal(collection?.[24],34.75,'Elle düzenlenen TL karşılığı efektif kura dönüştürülmeli.');
+assert.equal(collection?.[7],3475,'Euro tahsilatında elle düzenlenen TL karşılığı işlenmeli.');
 assert.equal(transfer?.[8],50,'Euro hesabından çıkan döviz miktarı kaydedilmeli.');
 
 const data=business.call('getAppData',[token,{}]);
@@ -48,7 +50,7 @@ const euro=data.cash.accounts.find(x=>x.id==='HSP-EUR');
 assert.equal(euro.currency,'EUR');
 assert.equal(euro.foreignCollected,100);
 assert.equal(euro.foreignBalance,50);
-assert.equal(euro.balance,1750);
+assert.equal(euro.balance,1725);
 const transferMovement=data.cash.movements.find(x=>x.id===transfer[0]+'-OUT');
 assert.equal(transferMovement?.currency,'EUR','Euro hesabı aktarımı ekstrede EUR olarak görünmeli.');
 
