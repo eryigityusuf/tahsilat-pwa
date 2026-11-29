@@ -1410,11 +1410,12 @@ function collectionFxMeta_(payload, account, tlAmount) {
   const isFx = String(account && account.values && account.values[2] || '').toUpperCase() === 'DÖVİZ';
   if (!isFx) return { currency:'', foreignAmount:'', exchangeRate:'' };
   const currency = cleanText_(payload.currency || account.values[7] || 'USD', 10).toUpperCase();
-  if (currency !== 'USD') throw new Error('Şu anda döviz hesabında yalnızca USD kullanılabilir.');
-  const foreignAmount = positiveNumber_(payload.foreignAmount, 'Dolar tutarı');
-  const exchangeRate = positiveNumber_(payload.exchangeRate, 'Dolar kuru');
+  if (['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabında yalnızca USD veya EUR kullanılabilir.');
+  if (String(account.values[7] || currency).toUpperCase() !== currency) throw new Error('Tahsilat para birimi seçilen döviz hesabıyla eşleşmiyor.');
+  const foreignAmount = positiveNumber_(payload.foreignAmount, currency + ' tutarı');
+  const exchangeRate = positiveNumber_(payload.exchangeRate, currency + ' kuru');
   const calculated = Math.round(foreignAmount * exchangeRate * 100) / 100;
-  if (Math.abs(calculated - tlAmount) > 0.02) throw new Error('TL karşılığı, dolar tutarı × kur ile eşleşmelidir. Hesaplanan: ' + moneyText_(calculated));
+  if (Math.abs(calculated - tlAmount) > 0.02) throw new Error('TL karşılığı, döviz tutarı × kur ile eşleşmelidir. Hesaplanan: ' + moneyText_(calculated));
   return { currency:currency, foreignAmount:foreignAmount, exchangeRate:exchangeRate };
 }
 
@@ -1496,7 +1497,7 @@ function saveBulkCollections(token, payload) {
     resetRequestCache_();
     const account = findRowBy_(APP.sheets.cashAccounts, 1, accountId);
     if (!account || account.values[4] !== true) throw new Error('Aktif bir kasa veya banka hesabı seçin.');
-    if (String(account.values[2] || '').toUpperCase() === 'DÖVİZ') throw new Error('Toplu tahsilatta döviz hesabı kullanılamaz. Dolar tahsilatlarını kur bilgisiyle tek tek girin.');
+    if (String(account.values[2] || '').toUpperCase() === 'DÖVİZ') throw new Error('Toplu tahsilatta döviz hesabı kullanılamaz. Döviz tahsilatlarını kur bilgisiyle tek tek girin.');
     const pledgeRows = dataRows_(APP.sheets.pledges);
     const pledgeMap = {};
     pledgeRows.forEach(function(r, index) { pledgeMap[String(r[0])] = { values:r, index:index }; });
@@ -2112,11 +2113,11 @@ function saveCashAccount(token, payload) {
   if (!isFinite(opening) || opening < 0) throw new Error('Açılış bakiyesi sıfırdan küçük olamaz.');
   const isFx = type.toUpperCase() === 'DÖVİZ';
   const currency = isFx ? cleanText_(payload.currency || 'USD', 10).toUpperCase() : '';
-  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış dolar bakiyesi') : '';
+  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
   const openingRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
-  if (isFx && currency !== 'USD') throw new Error('Şu anda yalnızca USD döviz hesabı desteklenir.');
-  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış dolar bakiyesi için kur girin.');
-  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, dolar bakiyesi × kur ile eşleşmelidir.');
+  if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış döviz bakiyesi için kur girin.');
+  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, döviz bakiyesi × kur ile eşleşmelidir.');
   const id = makeId_('HSP');
   const sheet = getDb_().getSheetByName(APP.sheets.cashAccounts);
   ensureSheetHeaders_(sheet, HEADERS.cashAccounts);
@@ -2138,11 +2139,11 @@ function updateCashAccount(token, payload) {
   if (!isFinite(opening) || opening < 0) throw new Error('Açılış bakiyesi sıfırdan küçük olamaz.');
   const isFx = type.toUpperCase() === 'DÖVİZ';
   const currency = isFx ? cleanText_(payload.currency || row.values[7] || 'USD', 10).toUpperCase() : '';
-  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış dolar bakiyesi') : '';
+  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
   const openingRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
-  if (isFx && currency !== 'USD') throw new Error('Şu anda yalnızca USD döviz hesabı desteklenir.');
-  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış dolar bakiyesi için kur girin.');
-  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, dolar bakiyesi × kur ile eşleşmelidir.');
+  if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış döviz bakiyesi için kur girin.');
+  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, döviz bakiyesi × kur ile eşleşmelidir.');
   const after = cashAccountCurrentBalance_(id) - (Number(row.values[3]) || 0) + opening;
   if (after < 0) throw new Error('Bu açılış bakiyesi hesabı eksiye düşürür.');
   const sh = getDb_().getSheetByName(APP.sheets.cashAccounts);
@@ -2166,8 +2167,10 @@ function setCashAccountActive(token, accountId, active) {
 
 function accountTransferFxMeta_(payload, prefix, account, amount) {
   if (normalizeHeader_(account.values[2]) !== 'DOVIZ') return { foreign:'', rate:'' };
-  const foreign = positiveNumber_(payload[prefix + 'Foreign'], prefix === 'source' ? 'Çıkan dolar tutarı' : 'Giren dolar tutarı');
-  const rate = positiveNumber_(payload[prefix + 'Rate'], 'Dolar kuru');
+  const currency = cleanText_(account.values[7] || 'USD', 10).toUpperCase();
+  if (['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabının para birimi USD veya EUR olmalıdır.');
+  const foreign = positiveNumber_(payload[prefix + 'Foreign'], prefix === 'source' ? 'Çıkan ' + currency + ' tutarı' : 'Giren ' + currency + ' tutarı');
+  const rate = positiveNumber_(payload[prefix + 'Rate'], currency + ' kuru');
   if (Math.abs(Math.round(foreign * rate * 100) / 100 - amount) > 0.02) throw new Error('Döviz tutarı × kur, TL transfer tutarıyla eşleşmelidir.');
   return { foreign:foreign, rate:rate };
 }
@@ -2212,7 +2215,7 @@ function saveAccountTransfer(token, payload) {
   }
   const sourceFx = accountTransferFxMeta_(payload, 'source', source, amount);
   const targetFx = accountTransferFxMeta_(payload, 'target', target, amount);
-  if (sourceType === 'DOVIZ' && sourceFx.foreign > accountForeignCurrentBalance_(sourceId) + 0.0001) throw new Error('Döviz hesabında yeterli dolar bulunmuyor.');
+  if (sourceType === 'DOVIZ' && sourceFx.foreign > accountForeignCurrentBalance_(sourceId) + 0.0001) throw new Error('Döviz hesabında yeterli ' + (source.values[7] || 'USD') + ' bulunmuyor.');
   const available = cashAccountCurrentBalance_(sourceId);
   if (amount > available + 0.005) throw new Error('Kaynak hesapta yeterli bakiye yok. Kullanılabilir bakiye: ' + moneyText_(available));
   const id = makeId_('TRF');
@@ -3899,7 +3902,7 @@ function cashMovements_(accountRows, collections, staffPayments, teacherPayments
   loanRepayments.forEach(function(r){add(r[8],r[1],r[0],'Borç geri ödemesi',cashMovementDescription_(r[3],[['İşlem','Borç geri ödemesi']],r[6]),0,r[4]);});
   currentExpensePayments.forEach(function(r){const c=currentMap[String(r[2])]||[];add(r[6],r[1],r[0],'Cari ödeme',cashMovementDescription_(r[3],[['Nevi',c[3]],['Cari yılı',c[1]]],r[8]||c[8]),0,r[4]);});
   receiptExpenses.forEach(function(r){add(r[6],r[1],r[0],'Fiş gideri',cashMovementDescription_(r[2],[['Gider türü',r[3]]],r[8]),0,r[4]);});
-  (transfers||[]).forEach(function(r){const checkDetail=r[13]?' · Çek: '+r[13]:'';add(r[2],r[1],r[0]+'-OUT','Hesap aktarımı',r[5]+' hesabına aktarım'+checkDetail+(r[7]?' · '+r[7]:''),0,r[6],r[8]?'USD':'',r[8],r[10]);add(r[4],r[1],r[0]+'-IN','Hesap aktarımı',r[3]+' hesabından aktarım'+checkDetail+(r[7]?' · '+r[7]:''),r[6],0,r[9]?'USD':'',r[9],r[11]);});
+  (transfers||[]).forEach(function(r){const checkDetail=r[13]?' · Çek: '+r[13]:'';const sourceCurrency=(accountMap[String(r[2])]||[])[7]||'USD';const targetCurrency=(accountMap[String(r[4])]||[])[7]||'USD';add(r[2],r[1],r[0]+'-OUT','Hesap aktarımı',r[5]+' hesabına aktarım'+checkDetail+(r[7]?' · '+r[7]:''),0,r[6],r[8]?sourceCurrency:'',r[8],r[10]);add(r[4],r[1],r[0]+'-IN','Hesap aktarımı',r[3]+' hesabından aktarım'+checkDetail+(r[7]?' · '+r[7]:''),r[6],0,r[9]?targetCurrency:'',r[9],r[11]);});
   return result.sort(function(a,b){return String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id));});
 }
 function cashData_(collections) {
