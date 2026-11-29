@@ -9,6 +9,8 @@ assert.match(client,/Euro mevcudu/,'Kasa özetinde Euro mevcudu ayrı gösterilm
 assert.match(client,/\$\{currency\} tutarı × kur ile TL otomatik hesaplanır/,'Tahsilat formu seçilen döviz hesabının para birimini kullanmalı.');
 assert.match(client,/function updateCollectionExchangeRate/,'Hesaplanan TL tahsilatı elle değiştirildiğinde efektif kur güncellenmeli.');
 assert.match(client,/\$\('#fAmount'\)\.readOnly=false/,'Döviz tahsilatında TL karşılığı düzenlenebilir olmalı.');
+assert.match(client,/function updateCashOpeningRate/,'Döviz hesabında manuel TL açılışı efektif kuru güncellemeli.');
+assert.match(client,/\$\('#fCashOpening'\)\.readOnly=false/,'Döviz hesabının TL açılış bakiyesi düzenlenebilir olmalı.');
 
 const token='euro-fx-session';
 const future=new Date(Date.now()+60_000).toISOString();
@@ -28,7 +30,7 @@ const snapshot={initialized:true,revision:1,sheets,sizes:Object.fromEntries(Obje
 const runtime=makeRuntime(snapshot);
 const business=createBusiness(runtime);
 
-business.call('saveCashAccount',[token,{name:'Yeni Euro Hesabı',type:'DÖVİZ',openingBalance:3500,currency:'EUR',openingForeign:100,openingRate:35,note:'EUR açılışı'}]);
+business.call('saveCashAccount',[token,{name:'Yeni Euro Hesabı',type:'DÖVİZ',openingBalance:3475,currency:'EUR',openingForeign:100,openingRate:35,note:'Manuel EUR açılışı'}]);
 business.call('saveCollection',[token,{pledgeId:'TAA-EUR',amount:3475,date:'2026-11-29',method:'Banka',accountId:'HSP-EUR',currency:'EUR',foreignAmount:100,exchangeRate:35,note:'Elle düzenlenmiş Euro tahsilatı'}]);
 business.call('saveAccountTransfer',[token,{sourceAccountId:'HSP-EUR',targetAccountId:'HSP-NAKIT',amount:1750,date:'2026-11-29',sourceForeign:50,sourceRate:35,note:'Euro kasadan nakde aktarım'}]);
 
@@ -38,7 +40,8 @@ const collection=patches.find(x=>x.sheet==='Tahsilatlar'&&x.row_number===2)?.cel
 const transfer=patches.find(x=>x.sheet==='Hesap Transferleri'&&x.row_number===2)?.cells;
 assert.equal(newAccount?.[7],'EUR','Yeni döviz hesabı EUR olarak kaydedilmeli.');
 assert.equal(newAccount?.[8],100,'Euro açılış mevcudu korunmalı.');
-assert.equal(newAccount?.[3],3500,'Euro açılışı kur üzerinden TL karşılığına dönüşmeli.');
+assert.equal(newAccount?.[3],3475,'Euro hesabında elle düzenlenen TL açılışı kaydedilmeli.');
+assert.equal(newAccount?.[9],34.75,'Elle düzenlenen TL açılışı efektif kura dönüştürülmeli.');
 assert.equal(collection?.[22],'EUR','Euro tahsilatının para birimi kaydedilmeli.');
 assert.equal(collection?.[23],100,'Euro tahsilatının döviz tutarı kaydedilmeli.');
 assert.equal(collection?.[24],34.75,'Elle düzenlenen TL karşılığı efektif kura dönüştürülmeli.');

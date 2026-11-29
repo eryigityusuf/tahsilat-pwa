@@ -2117,10 +2117,10 @@ function saveCashAccount(token, payload) {
   const isFx = type.toUpperCase() === 'DÖVİZ';
   const currency = isFx ? cleanText_(payload.currency || 'USD', 10).toUpperCase() : '';
   const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
-  const openingRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
+  const submittedOpeningRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
+  const openingRate = isFx && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
   if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
-  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış döviz bakiyesi için kur girin.');
-  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, döviz bakiyesi × kur ile eşleşmelidir.');
+  if (isFx && openingForeign > 0 && opening <= 0) throw new Error('Açılış döviz bakiyesi için TL karşılığı girin.');
   const id = makeId_('HSP');
   const sheet = getDb_().getSheetByName(APP.sheets.cashAccounts);
   ensureSheetHeaders_(sheet, HEADERS.cashAccounts);
@@ -2143,10 +2143,10 @@ function updateCashAccount(token, payload) {
   const isFx = type.toUpperCase() === 'DÖVİZ';
   const currency = isFx ? cleanText_(payload.currency || row.values[7] || 'USD', 10).toUpperCase() : '';
   const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
-  const openingRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
+  const submittedOpeningRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
+  const openingRate = isFx && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
   if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
-  if (isFx && openingForeign > 0 && openingRate <= 0) throw new Error('Açılış döviz bakiyesi için kur girin.');
-  if (isFx && Math.abs(Math.round(openingForeign * openingRate * 100) / 100 - opening) > 0.02) throw new Error('Açılış TL karşılığı, döviz bakiyesi × kur ile eşleşmelidir.');
+  if (isFx && openingForeign > 0 && opening <= 0) throw new Error('Açılış döviz bakiyesi için TL karşılığı girin.');
   const after = cashAccountCurrentBalance_(id) - (Number(row.values[3]) || 0) + opening;
   if (after < 0) throw new Error('Bu açılış bakiyesi hesabı eksiye düşürür.');
   const sh = getDb_().getSheetByName(APP.sheets.cashAccounts);
