@@ -6,7 +6,7 @@ import { createBusiness } from '../supabase/functions/tahsilat-api/business.mjs'
 const client=fs.readFileSync(new URL('../Scripts.html',import.meta.url),'utf8');
 assert.match(client,/\['USD','EUR'\]/,'Döviz hesabı açılırken USD ve EUR seçilebilmeli.');
 assert.match(client,/Euro mevcudu/,'Kasa özetinde Euro mevcudu ayrı gösterilmeli.');
-assert.match(client,/\$\{currency\} tutarı × kur ile TL otomatik hesaplanır/,'Tahsilat formu seçilen döviz hesabının para birimini kullanmalı.');
+assert.match(client,/\$\{currency\} miktarı × birim TL değeri ile toplam otomatik hesaplanır/,'Tahsilat formu seçilen döviz hesabının para birimini kullanmalı.');
 assert.match(client,/function updateCollectionExchangeRate/,'Hesaplanan TL tahsilatı elle değiştirildiğinde efektif kur güncellenmeli.');
 assert.match(client,/\$\('#fAmount'\)\.readOnly=false/,'Döviz tahsilatında TL karşılığı düzenlenebilir olmalı.');
 assert.match(client,/function updateCashOpeningRate/,'Döviz hesabında manuel TL açılışı efektif kuru güncellemeli.');

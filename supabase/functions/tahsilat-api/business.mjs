@@ -68,6 +68,7 @@ const STAFF_PAYMENT_TYPES = Object.freeze([
 ]);
 const CURRENT_EXPENSE_TYPES = Object.freeze(['İaşe','Adak Kurban','Kırtasiye','Eğitim','Takvim']);
 const RECEIPT_EXPENSE_TYPES = Object.freeze(['Elektrik Faturası','Su Faturası','Doğalgaz Faturası','İaşe','Araç Yakıt']);
+const GOLD_ACCOUNT_TYPES = Object.freeze(['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN']);
 const PLEDGE_COLUMN_KEYS = Object.freeze(['select','pledgeDate','year','activity','subActivity','fullName','payer','phone','reference','donationType','group','amount','paid','remaining','notes']);
 const COLLECTION_COLUMN_KEYS = Object.freeze(['year','activity','subActivity','fullName','payer','phone','reference','donationType','group','accrual','paid','remaining','notes','date','receiptNo','id','method','accountName','approvalStatus','actions']);
 
@@ -1411,13 +1412,16 @@ function ensureFinanceTransferSheets_() {
 }
 
 function collectionFxMeta_(payload, account, tlAmount) {
-  const isFx = String(account && account.values && account.values[2] || '').toUpperCase() === 'DÖVİZ';
-  if (!isFx) return { currency:'', foreignAmount:'', exchangeRate:'' };
-  const currency = cleanText_(payload.currency || account.values[7] || 'USD', 10).toUpperCase();
-  if (['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabında yalnızca USD veya EUR kullanılabilir.');
-  if (String(account.values[7] || currency).toUpperCase() !== currency) throw new Error('Tahsilat para birimi seçilen döviz hesabıyla eşleşmiyor.');
-  const foreignAmount = positiveNumber_(payload.foreignAmount, currency + ' tutarı');
-  positiveNumber_(payload.exchangeRate, currency + ' kuru');
+  const accountType = normalizeHeader_(account && account.values && account.values[2]);
+  const tracked = accountType === 'DOVIZ' || accountType === 'ALTIN';
+  if (!tracked) return { currency:'', foreignAmount:'', exchangeRate:'' };
+  const fallback = accountType === 'ALTIN' ? GOLD_ACCOUNT_TYPES[0] : 'USD';
+  const currency = cleanText_(payload.currency || account.values[7] || fallback, 60).toUpperCase();
+  if (accountType === 'DOVIZ' && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabında yalnızca USD veya EUR kullanılabilir.');
+  if (accountType === 'ALTIN' && GOLD_ACCOUNT_TYPES.indexOf(currency) < 0) throw new Error('Geçerli bir altın türü seçin.');
+  if (String(account.values[7] || currency).toUpperCase() !== currency) throw new Error('Tahsilat varlık türü seçilen hesapla eşleşmiyor.');
+  const foreignAmount = positiveNumber_(payload.foreignAmount, currency + ' miktarı');
+  positiveNumber_(payload.exchangeRate, currency + ' birim TL değeri');
   const effectiveRate = Math.round((tlAmount / foreignAmount) * 10000) / 10000;
   return { currency:currency, foreignAmount:foreignAmount, exchangeRate:effectiveRate };
 }
@@ -2114,12 +2118,14 @@ function saveCashAccount(token, payload) {
   const opening = flexibleNumber_(payload.openingBalance);
   if (!name || !type) throw new Error('Hesap adı ve hesap türü zorunludur.');
   if (!isFinite(opening) || opening < 0) throw new Error('Açılış bakiyesi sıfırdan küçük olamaz.');
-  const isFx = type.toUpperCase() === 'DÖVİZ';
-  const currency = isFx ? cleanText_(payload.currency || 'USD', 10).toUpperCase() : '';
-  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
-  const submittedOpeningRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
-  const openingRate = isFx && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
-  if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  const normalizedType = normalizeHeader_(type);
+  const tracked = normalizedType === 'DOVIZ' || normalizedType === 'ALTIN';
+  const currency = tracked ? cleanText_(payload.currency || (normalizedType === 'ALTIN' ? GOLD_ACCOUNT_TYPES[0] : 'USD'), 60).toUpperCase() : '';
+  const openingForeign = tracked ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış varlık miktarı') : '';
+  const submittedOpeningRate = tracked ? nonNegativeNumber_(payload.openingRate || 0, 'Birim TL değeri') : '';
+  const openingRate = tracked && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
+  if (normalizedType === 'DOVIZ' && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  if (normalizedType === 'ALTIN' && GOLD_ACCOUNT_TYPES.indexOf(currency) < 0) throw new Error('Geçerli bir altın türü seçin.');
   const id = makeId_('HSP');
   const sheet = getDb_().getSheetByName(APP.sheets.cashAccounts);
   ensureSheetHeaders_(sheet, HEADERS.cashAccounts);
@@ -2139,12 +2145,14 @@ function updateCashAccount(token, payload) {
   const opening = flexibleNumber_(payload.openingBalance);
   if (!name || !type) throw new Error('Hesap adı ve hesap türü zorunludur.');
   if (!isFinite(opening) || opening < 0) throw new Error('Açılış bakiyesi sıfırdan küçük olamaz.');
-  const isFx = type.toUpperCase() === 'DÖVİZ';
-  const currency = isFx ? cleanText_(payload.currency || row.values[7] || 'USD', 10).toUpperCase() : '';
-  const openingForeign = isFx ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış döviz bakiyesi') : '';
-  const submittedOpeningRate = isFx ? nonNegativeNumber_(payload.openingRate || 0, 'Açılış kuru') : '';
-  const openingRate = isFx && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
-  if (isFx && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  const normalizedType = normalizeHeader_(type);
+  const tracked = normalizedType === 'DOVIZ' || normalizedType === 'ALTIN';
+  const currency = tracked ? cleanText_(payload.currency || row.values[7] || (normalizedType === 'ALTIN' ? GOLD_ACCOUNT_TYPES[0] : 'USD'), 60).toUpperCase() : '';
+  const openingForeign = tracked ? nonNegativeNumber_(payload.openingForeign || 0, 'Açılış varlık miktarı') : '';
+  const submittedOpeningRate = tracked ? nonNegativeNumber_(payload.openingRate || 0, 'Birim TL değeri') : '';
+  const openingRate = tracked && openingForeign > 0 ? Math.round((opening / openingForeign) * 10000) / 10000 : submittedOpeningRate;
+  if (normalizedType === 'DOVIZ' && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Yalnızca USD veya EUR döviz hesabı desteklenir.');
+  if (normalizedType === 'ALTIN' && GOLD_ACCOUNT_TYPES.indexOf(currency) < 0) throw new Error('Geçerli bir altın türü seçin.');
   const after = cashAccountCurrentBalance_(id) - (Number(row.values[3]) || 0) + opening;
   if (after < 0) throw new Error('Bu açılış bakiyesi hesabı eksiye düşürür.');
   const sh = getDb_().getSheetByName(APP.sheets.cashAccounts);
@@ -2167,12 +2175,14 @@ function setCashAccountActive(token, accountId, active) {
 }
 
 function accountTransferFxMeta_(payload, prefix, account, amount) {
-  if (normalizeHeader_(account.values[2]) !== 'DOVIZ') return { foreign:'', rate:'' };
-  const currency = cleanText_(account.values[7] || 'USD', 10).toUpperCase();
-  if (['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabının para birimi USD veya EUR olmalıdır.');
-  const foreign = positiveNumber_(payload[prefix + 'Foreign'], prefix === 'source' ? 'Çıkan ' + currency + ' tutarı' : 'Giren ' + currency + ' tutarı');
-  const rate = positiveNumber_(payload[prefix + 'Rate'], currency + ' kuru');
-  if (Math.abs(Math.round(foreign * rate * 100) / 100 - amount) > 0.02) throw new Error('Döviz tutarı × kur, TL transfer tutarıyla eşleşmelidir.');
+  const accountType = normalizeHeader_(account.values[2]);
+  if (accountType !== 'DOVIZ' && accountType !== 'ALTIN') return { foreign:'', rate:'' };
+  const currency = cleanText_(account.values[7] || (accountType === 'ALTIN' ? GOLD_ACCOUNT_TYPES[0] : 'USD'), 60).toUpperCase();
+  if (accountType === 'DOVIZ' && ['USD','EUR'].indexOf(currency) < 0) throw new Error('Döviz hesabının para birimi USD veya EUR olmalıdır.');
+  if (accountType === 'ALTIN' && GOLD_ACCOUNT_TYPES.indexOf(currency) < 0) throw new Error('Altın hesabının geçerli bir altın türü olmalıdır.');
+  const foreign = positiveNumber_(payload[prefix + 'Foreign'], prefix === 'source' ? 'Çıkan ' + currency + ' miktarı' : 'Giren ' + currency + ' miktarı');
+  const rate = positiveNumber_(payload[prefix + 'Rate'], currency + ' birim TL değeri');
+  if (Math.abs(Math.round(foreign * rate * 100) / 100 - amount) > 0.02) throw new Error('Varlık miktarı × birim TL değeri, TL transfer tutarıyla eşleşmelidir.');
   return { foreign:foreign, rate:rate };
 }
 
@@ -2216,7 +2226,7 @@ function saveAccountTransfer(token, payload) {
   }
   const sourceFx = accountTransferFxMeta_(payload, 'source', source, amount);
   const targetFx = accountTransferFxMeta_(payload, 'target', target, amount);
-  if (sourceType === 'DOVIZ' && sourceFx.foreign > accountForeignCurrentBalance_(sourceId) + 0.0001) throw new Error('Döviz hesabında yeterli ' + (source.values[7] || 'USD') + ' bulunmuyor.');
+  if ((sourceType === 'DOVIZ' || sourceType === 'ALTIN') && sourceFx.foreign > accountForeignCurrentBalance_(sourceId) + 0.0001) throw new Error('Hesapta yeterli ' + (source.values[7] || 'varlık') + ' bulunmuyor.');
   const available = cashAccountCurrentBalance_(sourceId);
   if (amount > available + 0.005) throw new Error('Kaynak hesapta yeterli bakiye yok. Kullanılabilir bakiye: ' + moneyText_(available));
   const id = makeId_('TRF');
