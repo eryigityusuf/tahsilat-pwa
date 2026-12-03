@@ -2,7 +2,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='119';
+const PWA_BUILD='120';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const GOLD_ACCOUNT_TYPES=['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN'];
 const TRACKED_ASSET_ACCOUNT_TYPES=['DÖVİZ','ALTIN'];
@@ -202,6 +202,7 @@ function renderPledges(){
   const settledCount=records.filter(x=>(Number(x.remaining)||0)<=0.005).length;if(state.hideSettledPledges&&!doubtful)records=records.filter(x=>(Number(x.remaining)||0)>0.005);
   const sorters={'date-desc':(a,b)=>String(b.pledgeDate||'').localeCompare(String(a.pledgeDate||''))||sortText(b.id,a.id),'date-asc':(a,b)=>String(a.pledgeDate||'').localeCompare(String(b.pledgeDate||''))||sortText(a.id,b.id),'amount-desc':(a,b)=>b.amount-a.amount,'remaining-desc':(a,b)=>b.remaining-a.remaining,'paid-desc':(a,b)=>b.paid-a.paid,'name-asc':(a,b)=>sortText(a.fullName,b.fullName),'name-desc':(a,b)=>sortText(b.fullName,a.fullName)};
   records=records.slice().sort(sorters[state.pledgeSort]||sorters['date-desc']);
+  state.filteredPledgeRecords=records.slice();
   const pageKey='pledges-'+state.pledgeTab;
   const paged=pageData(pageKey,records);
   const filteredTotals=records.reduce((sum,x)=>{sum.amount+=Number(x.amount)||0;sum.paid+=Number(x.paid)||0;sum.remaining+=Number(x.remaining)||0;return sum},{amount:0,paid:0,remaining:0});
@@ -1065,13 +1066,16 @@ function bulkPledgeModal(){
   showModal('Toplu taahhüt ekle',formHtml(fields,'submitBulkPledges()'));
 }
 function personnelPdfModal(){
-  const names=state.data.pledgePersonnelNames||[];
-  if(!names.length){toast('PERSONEL alanı dolu taahhüt bulunamadı.',true);return;}
-  showModal('Personel bazlı PDF raporu',formHtml(selectField('Personel','fPdfPersonnel',names,true),'downloadPersonnelPdf()'));
+  const records=Array.isArray(state.filteredPledgeRecords)?state.filteredPledgeRecords:[];const map=new Map();
+  records.forEach(x=>{const modern=normalizeSearch(x.donationType)==='personel';const name=String(modern?x.reference:(x.personnel||'')).trim();if(name&&!map.has(normalizeSearch(name)))map.set(normalizeSearch(name),name)});
+  const names=[...map.values()].sort((a,b)=>a.localeCompare(b,'tr'));
+  if(!names.length){toast('Mevcut filtrelerde Referans Nevi PERSONEL olan taahhüt bulunamadı.',true);return;}
+  const note=`<div class="wide upload-note"><strong>PDF mevcut taahhüt filtresine göre hazırlanır.</strong><span>${records.length} filtrelenmiş kayıt içinden seçilen personelin taahhüt ve tahsilatları alınacaktır.</span></div>`;
+  showModal('Personel bazlı PDF raporu',formHtml(selectField('Personel','fPdfPersonnel',names,true)+note,'downloadPersonnelPdf()'));
 }
 async function downloadPersonnelPdf(){
   setBusy(true);
-  try{const r=await server('generatePersonnelPledgePdf',state.token,$('#fPdfPersonnel').value);const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));const blob=new Blob([bytes],{type:r.mimeType});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=r.fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);$('#modal').close();toast('PDF raporu indirildi.')}catch(e){toast(e.message,true)}finally{setBusy(false)}
+  try{const personnel=$('#fPdfPersonnel').value;const pledgeIds=(state.filteredPledgeRecords||[]).filter(x=>normalizeSearch((normalizeSearch(x.donationType)==='personel'?x.reference:x.personnel)||'')===normalizeSearch(personnel)).map(x=>x.id);const r=await server('generatePersonnelPledgePdf',state.token,personnel,pledgeIds);const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));const blob=new Blob([bytes],{type:r.mimeType});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=r.fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);$('#modal').close();toast('Filtrelenmiş personel PDF raporu indirildi.')}catch(e){toast(e.message,true)}finally{setBusy(false)}
 }
 function normalizeUploadHeader(value){return String(value||'').trim().toUpperCase().replace(/İ/g,'I').replace(/Ş/g,'S').replace(/Ğ/g,'G').replace(/Ü/g,'U').replace(/Ö/g,'O').replace(/Ç/g,'C').replace(/\s+/g,' ')}
 function detectDelimiter(text){

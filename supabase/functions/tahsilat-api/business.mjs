@@ -487,12 +487,17 @@ function getCachedAppData_(session, filters, forceRefresh) {
   return data;
 }
 
-function generatePersonnelPledgePdf(token, personnelName) {
+function generatePersonnelPledgePdf(token, personnelName, pledgeIds) {
   const session = requireAdmin_(token);
   const personnel = cleanText_(personnelName, 120);
   if (!personnel) throw new Error('Personel seçin.');
+  const filteredIds = {};
+  (Array.isArray(pledgeIds) ? pledgeIds.slice(0, 5000) : []).forEach(function(id) { const cleanId=cleanText_(id,80);if(cleanId)filteredIds[cleanId]=true; });
+  const hasIdFilter = Object.keys(filteredIds).length > 0;
   const pledges = dataRows_(APP.sheets.pledges).filter(function(r) {
-    return normalizeKey_(r[14]) === normalizeKey_(personnel);
+    const legacyMatch = normalizeKey_(r[14]) === normalizeKey_(personnel);
+    const referenceMatch = normalizeHeader_(r[2]) === 'PERSONEL' && normalizeKey_(r[6]) === normalizeKey_(personnel);
+    return (legacyMatch || referenceMatch) && (!hasIdFilter || filteredIds[String(r[0])] === true);
   });
   if (!pledges.length) throw new Error('Bu personele bağlı taahhüt bulunamadı.');
   const ids = {};
@@ -4086,7 +4091,7 @@ function uniqueTeacherNames_() {
 function uniquePledgePersonnelNames_(rows) {
   const map = {};
   (rows || []).forEach(function(r) {
-    const name = cleanText_(r[14], 120);
+    const name = cleanText_(normalizeHeader_(r[2]) === 'PERSONEL' ? r[6] : r[14], 120);
     if (name) map[personKey_(name)] = personName_(name);
   });
   return Object.keys(map).map(function(k) { return map[k]; }).sort();
