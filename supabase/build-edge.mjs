@@ -11,7 +11,7 @@ for (const match of client.matchAll(/(?:server|submit)\('([A-Za-z0-9_]+)/g)) dis
 for (const name of ['reconcileSystem', 'generateFullDataBackup', 'restorePledgeBackup']) discovered.add(name);
 for (const name of ['beginAppDataTransfer', 'getAppDataTransferChunk']) discovered.delete(name);
 const methods = [...discovered].sort();
-const remote = ['generatePersonnelPledgePdf', 'generateReferenceTargetsPdf', 'generateTeacherPaymentReceiptPdf'];
+const remote = ['generateReferenceTargetsPdf', 'generateTeacherPaymentReceiptPdf'];
 
 const output = `// Generated from kodlar/Code.gs by supabase/build-edge.mjs.
 // Do not hand-edit this file; edit Code.gs and rebuild.

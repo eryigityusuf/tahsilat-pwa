@@ -501,37 +501,26 @@ function generatePersonnelPledgePdf(token, personnelName, pledgeIds) {
   const collections = dataRows_(APP.sheets.collections).filter(function(r) { return ids[r[2]] && isCollectionApprovedRow_(r); });
   const active = pledges.filter(function(r) { return String(r[15] || 'AKTİF').toUpperCase() !== 'ŞÜPHELİ'; });
   const doubtful = pledges.filter(function(r) { return String(r[15] || 'AKTİF').toUpperCase() === 'ŞÜPHELİ'; });
-  const doc = DocumentApp.create('Personel Taahhüt Tahsilat Raporu - ' + personnel);
-  try {
-    const body = doc.getBody();
-    body.setPageWidth(842).setPageHeight(595).setMarginTop(28).setMarginBottom(28).setMarginLeft(28).setMarginRight(28);
-    body.appendParagraph('Personel Bazlı Taahhüt ve Tahsilat Raporu').setHeading(DocumentApp.ParagraphHeading.HEADING1);
-    body.appendParagraph('Personel: ' + personnel + '    Rapor tarihi: ' + Utilities.formatDate(new Date(), 'Europe/Istanbul', 'dd.MM.yyyy HH:mm')).setBold(true);
-    body.appendParagraph('Aktif toplam: ' + moneyText_(sum_(active, 7)) + '    Aktif tahsilat: ' + moneyText_(sum_(active, 8)) + '    Aktif kalan: ' + moneyText_(sum_(active, 9)));
-    body.appendParagraph('Şüpheli alacak: ' + moneyText_(sum_(doubtful, 9)) + '    Toplam kayıt: ' + pledges.length);
-
-    body.appendParagraph('Taahhütler').setHeading(DocumentApp.ParagraphHeading.HEADING2);
-    const pledgeTable = [['Sene','Referans Nevi','Hesap','Ödeyen','Referans','Bakiye','Ödenen','Kalan','Durum']];
-    pledges.forEach(function(r) {
-      pledgeTable.push([String(r[1]||''),String(r[2]||''),String(r[3]||''),String(r[5]||''),String(r[6]||''),moneyText_(r[7]),moneyText_(r[8]),moneyText_(r[9]),String(r[15]||'AKTİF')]);
-    });
-    styleReportTable_(body.appendTable(pledgeTable));
-
-    body.appendParagraph('Tahsilat hareketleri').setHeading(DocumentApp.ParagraphHeading.HEADING2);
-    const collectionTable = [['Tarih','Hesap','Referans Nevi','Referans','Ödeyen','Tutar','Yöntem','Kasa / Banka']];
-    collections.forEach(function(r) {
-      collectionTable.push([isoDate_(r[1]),String(r[3]||''),collectionReferenceType_(r),String(r[5]||''),String(r[6]||''),moneyText_(r[7]),String(r[8]||''),String(r[13]||'')]);
-    });
-    if (collectionTable.length === 1) collectionTable.push(['-','Tahsilat hareketi yok','','','','','','']);
-    styleReportTable_(body.appendTable(collectionTable));
-    doc.saveAndClose();
-    const pdf = DriveApp.getFileById(doc.getId()).getAs(MimeType.PDF);
-    const safeName = personnel.replace(/[^a-zA-Z0-9çğıöşüÇĞİÖŞÜ _-]/g, '').replace(/\s+/g, '-');
-    audit_(session.email, 'PDF_OLUŞTURULDU', 'Personel Raporu', personnel, pledges.length + ' taahhüt / ' + collections.length + ' tahsilat');
-    return { fileName:'personel-taahhut-tahsilat-' + safeName + '.pdf', mimeType:'application/pdf', base64:Utilities.base64Encode(pdf.getBytes()) };
-  } finally {
-    try { DriveApp.getFileById(doc.getId()).setTrashed(true); } catch (e) {}
-  }
+  const report = {
+    personnel:personnel,
+    generatedAt:Utilities.formatDate(new Date(), 'Europe/Istanbul', 'dd.MM.yyyy HH:mm'),
+    summary:{
+      activeTotal:sum_(active, 7),
+      activePaid:sum_(active, 8),
+      activeRemaining:sum_(active, 9),
+      doubtfulRemaining:sum_(doubtful, 9),
+      pledgeCount:pledges.length,
+      collectionCount:collections.length
+    },
+    pledges:pledges.map(function(r) {
+      return { year:String(r[1]||''), referenceType:String(r[2]||''), account:String(r[3]||''), payer:String(r[5]||''), reference:String(r[6]||''), amount:Number(r[7])||0, paid:Number(r[8])||0, remaining:Number(r[9])||0, status:String(r[15]||'AKTİF') };
+    }),
+    collections:collections.map(function(r) {
+      return { date:isoDate_(r[1]), account:String(r[3]||''), referenceType:collectionReferenceType_(r), reference:String(r[5]||''), payer:String(r[6]||''), amount:Number(r[7])||0, method:String(r[8]||''), cashAccount:String(r[13]||'') };
+    })
+  };
+  audit_(session.email, 'PDF_OLUŞTURULDU', 'Personel Raporu', personnel, pledges.length + ' taahhüt / ' + collections.length + ' tahsilat');
+  return report;
 }
 
 function generateTeacherPaymentReceiptPdf(token, paymentId) {
