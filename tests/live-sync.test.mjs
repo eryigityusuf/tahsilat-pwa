@@ -8,7 +8,8 @@ const edge = fs.readFileSync(new URL('../supabase/functions/tahsilat-api/index.t
 assert.match(client, /REMOTE_REVISION_INTERVAL_MS=8000/, 'Arka plan denetim aralığı tanımlanmalı.');
 assert.match(client, /server\('getDataRevision',state\.token\)/, 'İstemci güvenli sürüm uç noktasını kullanmalı.');
 assert.match(client, /function openApp\(\).*startRemoteDataWatcher\(\)/, 'Tüm kullanıcı oturumlarında izleyici başlamalı.');
-assert.match(client, /acceptAppData\(fresh\);updateProfile\(\);render\(\)/, 'Değişiklik tüm aktif görünümü yenilemeli.');
+assert.match(client, /acceptAppData\(fresh\);await refreshRamadanModuleData\(\);updateProfile\(\);render\(\)/, 'Değişiklik tüm aktif görünümü ve Ramazan raporunu yenilemeli.');
+assert.match(client, /state\.collectionTab==='ramadan'.*getRamadanModule/, 'Açık Ramazan raporu başka oturumdaki işlemleri sayfa yenilemeden almalı.');
 assert.match(server, /function getDataRevision\(token\)\s*{\s*requireSession_\(token\)/, 'Sürüm denetimi geçerli oturum istemeli.');
 assert.match(edge, /p_sheets:method === 'getDataRevision' \? \['Kullanıcılar'\] : null/, 'Sürüm denetimi oturumun periyodik yetki doğrulaması için yalnızca kullanıcıları yüklemeli.');
 

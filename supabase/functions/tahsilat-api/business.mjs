@@ -2104,6 +2104,68 @@ function deleteReferenceTarget(token,targetId) {
   return {ok:true};
 }
 
+function getRamadanModule(token, payload) {
+  const session=requireSession_(token);payload=payload||{};
+  const start=parseDate_(payload.start,'Başlangıç tarihi'),end=parseDate_(payload.end,'Bitiş tarihi');end.setHours(23,59,59,999);
+  if(end<start) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+  const approver=isApproverSession_(session),startIso=isoDate_(start),endIso=isoDate_(end);
+  const doubtful={};
+  dataRows_(APP.sheets.pledges).forEach(function(r){if(String(r[15]||'AKTİF').toUpperCase()==='ŞÜPHELİ')doubtful[String(r[0])]=true;});
+  const pledges=dataRows_(APP.sheets.pledges).filter(function(r){
+    return !doubtful[String(r[0])]&&!isStudentPledgeRow_(r)&&inRange_(r[11],start,end)&&normalizeHeader_(r[17])==='RAMAZAN-I SERIF'&&(approver||sessionHasReference_(session,r[6]));
+  });
+  const pledgeMap={};pledges.forEach(function(r){pledgeMap[String(r[0])]=r;});
+  const linked=[],donations=[];
+  dataRows_(APP.sheets.collections).forEach(function(r){
+    if(!isCollectionApprovedRow_(r)||!inRange_(r[1],start,end)||doubtful[String(r[2]||'')])return;
+    if(String(r[2]||'').trim()){
+      const pledge=pledgeMap[String(r[2])];if(pledge)linked.push({row:r,pledge:pledge});
+    }else if(approver||sessionHasReference_(session,r[5]))donations.push(r);
+  });
+  const targetRows=optionalDataRows_(APP.sheets.referenceTargets).filter(function(r){
+    return referenceTargetType_(r[9])==='RAMAZAN'&&r[6]===true&&isoDate_(r[1])===startIso&&isoDate_(r[2])===endIso&&(approver||sessionHasReference_(session,r[3]));
+  });
+  const map={};
+  function item_(reference){const name=personName_(reference)||'REFERANSSIZ',key=referenceKey_(name)||'referanssiz';return map[key]||(map[key]={reference:name,referenceTypes:{},newPledge:0,pledgeCollections:0,donations:0,target:0});}
+  function type_(item,value){const name=cleanText_(value,80);if(name)item.referenceTypes[normalizeHeader_(name)]=name;}
+  pledges.forEach(function(r){const x=item_(r[6]);x.newPledge+=Number(r[7])||0;type_(x,r[2]);});
+  linked.forEach(function(x){const item=item_(x.pledge[6]);item.pledgeCollections+=Number(x.row[7])||0;type_(item,x.pledge[2]);});
+  donations.forEach(function(r){const x=item_(r[5]);x.donations+=Number(r[7])||0;type_(x,collectionReferenceType_(r));});
+  targetRows.forEach(function(r){item_(r[3]).target+=Number(r[5])||0;});
+  const today=isoDate_(new Date());
+  const rows=Object.keys(map).map(function(key){
+    const x=map[key],totalIncome=x.pledgeCollections+x.donations,rate=x.target?totalIncome/x.target:0;
+    const reached=x.target>0&&totalIncome>=x.target;
+    const status=reached?'Tamamlandı':(today<startIso?'Bekliyor':(today>endIso?'Hedef tamamlanmadı':(totalIncome||x.newPledge?'Devam ediyor':'Bekliyor')));
+    return {reference:x.reference,referenceType:Object.keys(x.referenceTypes).map(function(k){return x.referenceTypes[k];}).join(' / ')||'Belirtilmemiş',newPledge:x.newPledge,pledgeCollections:x.pledgeCollections,donations:x.donations,totalIncome:totalIncome,target:x.target,rate:rate,remaining:Math.max(0,x.target-totalIncome),status:status};
+  }).sort(function(a,b){return b.totalIncome-a.totalIncome||a.reference.localeCompare(b.reference,'tr');});
+  const summary=rows.reduce(function(s,x){s.newPledge+=x.newPledge;s.pledgeCollections+=x.pledgeCollections;s.donations+=x.donations;s.totalIncome+=x.totalIncome;s.target+=x.target;s.remaining+=x.remaining;return s;},{newPledge:0,pledgeCollections:0,donations:0,totalIncome:0,target:0,remaining:0});
+  summary.rate=summary.target?summary.totalIncome/summary.target:0;summary.pledgeCount=pledges.length;summary.collectionCount=linked.length;summary.donationCount=donations.length;
+  return {start:startIso,end:endIso,rows:rows,summary:summary,referenceNames:uniqueReferenceNames_()};
+}
+
+function saveRamadanTargets(token,payload){
+  const session=requireAdmin_(token);payload=payload||{};
+  const start=parseDate_(payload.start,'Başlangıç tarihi'),end=parseDate_(payload.end,'Bitiş tarihi');
+  if(end<start)throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+  const startIso=isoDate_(start),endIso=isoDate_(end),source=Array.isArray(payload.items)?payload.items:[];
+  if(!source.length)throw new Error('Kaydedilecek hedef bulunamadı.');
+  if(source.length>300)throw new Error('Tek işlemde en fazla 300 referans hedefi kaydedilebilir.');
+  let result=null;
+  withLock_(function(){
+    resetRequestCache_();
+    const sheet=getDb_().getSheetByName(APP.sheets.referenceTargets),existing={};
+    optionalDataRows_(APP.sheets.referenceTargets).forEach(function(r,index){if(referenceTargetType_(r[9])==='RAMAZAN'&&isoDate_(r[1])===startIso&&isoDate_(r[2])===endIso)existing[referenceKey_(r[3])]={row:index+2,values:r};});
+    const normalized={},rowsToAdd=[],rowsToDelete=[];let created=0,updated=0,deleted=0;
+    source.forEach(function(entry){const reference=cleanText_(entry&&entry.reference,120),key=referenceKey_(reference);if(!reference||!key||normalized[key])return;normalized[key]=true;const target=nonNegativeNumber_(entry&&entry.target,'Ramazan hedefi'),current=existing[key];if(target<=0){if(current)rowsToDelete.push(current.row);return;}if(current){sheet.getRange(current.row,2,1,9).setValues([[start,end,personName_(reference),0,target,true,'Ramazan-ı Şerif hedefi',current.values[8]||new Date(),'RAMAZAN']]);updated++;}else{rowsToAdd.push([makeId_('RMZ'),start,end,personName_(reference),0,target,true,'Ramazan-ı Şerif hedefi',new Date(),'RAMAZAN']);created++;}});
+    if(rowsToAdd.length)appendRows_(sheet,rowsToAdd,HEADERS.referenceTargets.length);
+    rowsToDelete.sort(function(a,b){return b-a;}).forEach(function(row){sheet.deleteRow(row);deleted++;});
+    audit_(session.email,'KAYDEDİLDİ','Ramazan Hedefleri',startIso+' / '+endIso,created+' yeni, '+updated+' güncel, '+deleted+' silindi');
+    result={ok:true,created:created,updated:updated,deleted:deleted};
+  });
+  return result;
+}
+
 function saveCashAccount(token, payload) {
   const session = requireAdmin_(token);
   payload = payload || {};
@@ -3759,7 +3821,7 @@ function recentAccountingImports_(limit) {
 function referenceTargetData_(session, pledges, collections, includeParentDonations) {
   const admin=isApproverSession_(session);
   const today=isoDate_(new Date());
-  const rows=optionalDataRows_(APP.sheets.referenceTargets).filter(function(r){return admin||(r[6]===true&&sessionHasReference_(session,r[3]));});
+  const rows=optionalDataRows_(APP.sheets.referenceTargets).filter(function(r){return referenceTargetType_(r[9])!=='RAMAZAN'&&(admin||(r[6]===true&&sessionHasReference_(session,r[3])));});
   const pledgeById = new Map((pledges || []).map(function(row) { return [String(row[0]), row]; }));
   const byReference = new Map();
   (collections || []).forEach(function(row) {
@@ -3798,7 +3860,9 @@ function referenceTargetData_(session, pledges, collections, includeParentDonati
 }
 
 function referenceTargetType_(value) {
-  return String(value || '').trim().toLocaleUpperCase('tr-TR') === 'TEBERRU' ? 'TEBERRU' : 'TAHSİLAT';
+  const type=String(value||'').trim().toLocaleUpperCase('tr-TR');
+  if(type==='RAMAZAN')return 'RAMAZAN';
+  return type==='TEBERRU'?'TEBERRU':'TAHSİLAT';
 }
 function debtData_(start,end,applyToLists) {
   const loans=optionalDataRows_(APP.sheets.loans);
@@ -4338,7 +4402,7 @@ function makeId_(prefix){
     return originalRestorePledgeBackup(token, payload);
   };
 
-  const api = { approveCollection, bulkImportAccounting, bulkImportDonations, bulkSavePledges, bulkUpdateCollections, convertCollectionToDonation, convertDonationToCollection, convertPledgesToStudentAccruals, copyReferenceTargetsMonth, copyStaffCommitmentsMonth, copyTeacherAccrualsMonth, deleteAllDonations, deleteAllPledges, deleteCollection, deleteCurrentExpense, deleteCurrentExpensePayment, deleteExpensePayment, deleteLoan, deleteLoanRepayment, deletePledge, deleteReceiptExpense, deleteReferenceTarget, deleteStaffAccrual, deleteTeacherAccrual, generateFullDataBackup, generateMonthlyStaffCommitments, generateMonthlyTeacherAccruals, generatePersonnelPledgePdf, generateReferenceTargetsPdf, generateTeacherPaymentReceiptPdf, getAppData, getDataRevision, login, logout, reconcileSystem, rejectCollection, reopenCollectionApproval, resetUserLoginAttempts, restorePledgeBackup, saveAccountTransfer, saveBulkCollections, saveBulkExpensePayments, saveBulkReferenceTargets, saveCashAccount, saveCollection, saveCollectionColumnPreferences, saveCurrentExpense, saveCurrentExpensePayment, saveExpenseCommitment, saveExpensePayment, saveLoan, saveLoanRepayment, savePledge, savePledgeColumnPreferences, saveQuickDonation, saveReceiptExpense, saveReferenceTarget, saveStaffPlanSet, saveStudentAccrual, saveTeacherPlan, saveUser, setCashAccountActive, setPledgeReceivableStatus, setReferenceTargetActive, setStaffPlanActive, setTeacherPlanActive, setUserActive, touchSession, updateCashAccount, updateCollection, updateCurrentExpense, updateCurrentExpensePayment, updateExpensePayment, updateLoan, updateLoanRepayment, updatePledge, updateReceiptExpense, updateReferenceTarget, updateStaffAccrual, updateStaffPlan, updateStudentAccrual, updateTeacherAccrual, updateTeacherPlan, updateUser };
+  const api = { approveCollection, bulkImportAccounting, bulkImportDonations, bulkSavePledges, bulkUpdateCollections, convertCollectionToDonation, convertDonationToCollection, convertPledgesToStudentAccruals, copyReferenceTargetsMonth, copyStaffCommitmentsMonth, copyTeacherAccrualsMonth, deleteAllDonations, deleteAllPledges, deleteCollection, deleteCurrentExpense, deleteCurrentExpensePayment, deleteExpensePayment, deleteLoan, deleteLoanRepayment, deletePledge, deleteReceiptExpense, deleteReferenceTarget, deleteStaffAccrual, deleteTeacherAccrual, generateFullDataBackup, generateMonthlyStaffCommitments, generateMonthlyTeacherAccruals, generatePersonnelPledgePdf, generateReferenceTargetsPdf, generateTeacherPaymentReceiptPdf, getAppData, getDataRevision, getRamadanModule, login, logout, reconcileSystem, rejectCollection, reopenCollectionApproval, resetUserLoginAttempts, restorePledgeBackup, saveAccountTransfer, saveBulkCollections, saveBulkExpensePayments, saveBulkReferenceTargets, saveCashAccount, saveCollection, saveCollectionColumnPreferences, saveCurrentExpense, saveCurrentExpensePayment, saveExpenseCommitment, saveExpensePayment, saveLoan, saveLoanRepayment, savePledge, savePledgeColumnPreferences, saveQuickDonation, saveRamadanTargets, saveReceiptExpense, saveReferenceTarget, saveStaffPlanSet, saveStudentAccrual, saveTeacherPlan, saveUser, setCashAccountActive, setPledgeReceivableStatus, setReferenceTargetActive, setStaffPlanActive, setTeacherPlanActive, setUserActive, touchSession, updateCashAccount, updateCollection, updateCurrentExpense, updateCurrentExpensePayment, updateExpensePayment, updateLoan, updateLoanRepayment, updatePledge, updateReceiptExpense, updateReferenceTarget, updateStaffAccrual, updateStaffPlan, updateStudentAccrual, updateTeacherAccrual, updateTeacherPlan, updateUser };
   const googleMethods = new Set(["generateReferenceTargetsPdf","generateTeacherPaymentReceiptPdf"]);
   return {
     googleMethods,
