@@ -19,6 +19,8 @@ const APP = Object.freeze({
     accountTransfers: 'Hesap Transferleri',
     loans: 'Borçlar',
     loanRepayments: 'Borç Geri Ödemeleri',
+    receivables: 'Alacaklar',
+    receivableCollections: 'Alacak Tahsilatları',
     staffPlans: 'Personel Aylık Planları',
     staffCommitments: 'Personel Ödemeleri',
     staffPayments: 'Personel Ödeme Hareketleri',
@@ -45,6 +47,8 @@ const HEADERS = Object.freeze({
   accountTransfers: ['Transfer ID','Tarih','Kaynak Hesap ID','Kaynak Hesap Adı','Hedef Hesap ID','Hedef Hesap Adı','TL Tutar','Açıklama','Kaynak Döviz','Hedef Döviz','Kaynak Kur','Hedef Kur','Çek ID','Çek No','Çek Vade Tarihi','Keşideci','Çek Bankası','Oluşturan','Oluşturma Zamanı'],
   loans: ['Borç ID','Alım Tarihi','Borç Veren','Alınan Tutar','Geri Ödenen','Kalan Borç','Durum','Hesap ID','Hesap Adı','Açıklama','Oluşturma Zamanı'],
   loanRepayments: ['Hareket ID','Tarih','Borç ID','Borç Veren','Tutar','Ödeme Yöntemi','Açıklama','Oluşturma Zamanı','Hesap ID','Hesap Adı'],
+  receivables: ['Alacak ID','Veriliş Tarihi','Borçlu Kurum','Verilen Tutar','Tahsil Edilen','Kalan Alacak','Durum','Vade Tarihi','Hesap ID','Hesap Adı','Açıklama','Oluşturma Zamanı'],
+  receivableCollections: ['Hareket ID','Tarih','Alacak ID','Borçlu Kurum','Tutar','Tahsilat Yöntemi','Açıklama','Oluşturma Zamanı','Hesap ID','Hesap Adı'],
   staffPlans: ['Plan ID','Personel','Ödeme Türü','Aylık Tutar','Aktif','Açıklama','Oluşturma Zamanı'],
   staffCommitments: ['Ödeme ID','Personel','Ödeme Türü','Dönem','Toplam Tutar','Ödenen','Kalan','Vade Tarihi','Durum','Açıklama','Oluşturma Zamanı','Plan ID'],
   staffPayments: ['Hareket ID','Tarih','Ödeme ID','Personel','Tutar','Ödeme Yöntemi','Açıklama','Oluşturma Zamanı','Hesap ID','Hesap Adı'],
@@ -117,6 +121,8 @@ function setupSystem(adminName, adminEmail, adminPin) {
   createSheet_(ss, APP.sheets.accountTransfers, HEADERS.accountTransfers);
   createSheet_(ss, APP.sheets.loans, HEADERS.loans);
   createSheet_(ss, APP.sheets.loanRepayments, HEADERS.loanRepayments);
+  createSheet_(ss, APP.sheets.receivables, HEADERS.receivables);
+  createSheet_(ss, APP.sheets.receivableCollections, HEADERS.receivableCollections);
   createSheet_(ss, APP.sheets.staffPlans, HEADERS.staffPlans);
   createSheet_(ss, APP.sheets.staffCommitments, HEADERS.staffCommitments);
   createSheet_(ss, APP.sheets.staffPayments, HEADERS.staffPayments);
@@ -152,6 +158,8 @@ function upgradeSystem() {
   if (!ss.getSheetByName(APP.sheets.referenceTargets)) createSheet_(ss, APP.sheets.referenceTargets, HEADERS.referenceTargets);
   if (!ss.getSheetByName(APP.sheets.loans)) createSheet_(ss, APP.sheets.loans, HEADERS.loans);
   if (!ss.getSheetByName(APP.sheets.loanRepayments)) createSheet_(ss, APP.sheets.loanRepayments, HEADERS.loanRepayments);
+  if (!ss.getSheetByName(APP.sheets.receivables)) createSheet_(ss, APP.sheets.receivables, HEADERS.receivables);
+  if (!ss.getSheetByName(APP.sheets.receivableCollections)) createSheet_(ss, APP.sheets.receivableCollections, HEADERS.receivableCollections);
   seedCashAccounts_(ss);
   if (!ss.getSheetByName(APP.sheets.staffPlans)) createSheet_(ss, APP.sheets.staffPlans, HEADERS.staffPlans);
   if (!ss.getSheetByName(APP.sheets.teacherPlans)) createSheet_(ss, APP.sheets.teacherPlans, HEADERS.teacherPlans);
@@ -1405,6 +1413,17 @@ function ensureFinanceTransferSheets_() {
   return transfers;
 }
 
+function ensureReceivableSheets_() {
+  const ss = getDb_();
+  let receivables = ss.getSheetByName(APP.sheets.receivables);
+  let collections = ss.getSheetByName(APP.sheets.receivableCollections);
+  if (!receivables) { createSheet_(ss, APP.sheets.receivables, HEADERS.receivables); receivables = ss.getSheetByName(APP.sheets.receivables); }
+  if (!collections) { createSheet_(ss, APP.sheets.receivableCollections, HEADERS.receivableCollections); collections = ss.getSheetByName(APP.sheets.receivableCollections); }
+  ensureSheetHeaders_(receivables, HEADERS.receivables);
+  ensureSheetHeaders_(collections, HEADERS.receivableCollections);
+  return {receivables:receivables, collections:collections};
+}
+
 function collectionFxMeta_(payload, account, tlAmount) {
   const accountType = normalizeHeader_(account && account.values && account.values[2]);
   const tracked = accountType === 'DOVIZ' || accountType === 'ALTIN';
@@ -2428,6 +2447,141 @@ function deleteLoan(token, loanId) {
   return {ok:true};
 }
 
+function saveReceivable(token, payload) {
+  const session = requireAdmin_(token);
+  payload = payload || {};
+  const institution = cleanText_(payload.institution, 160);
+  const amount = positiveNumber_(payload.amount, 'Verilen borç tutarı');
+  const date = parseDate_(payload.date, 'Borç veriliş tarihi');
+  const dueDate = payload.dueDate ? parseDate_(payload.dueDate, 'Vade tarihi') : '';
+  const account = findRowBy_(APP.sheets.cashAccounts, 1, cleanText_(payload.accountId, 60));
+  if (!institution) throw new Error('Borçlu kurum adı zorunludur.');
+  if (!account || account.values[4] !== true) throw new Error('Aktif bir kasa veya banka hesabı seçin.');
+  assertCashDeltas_((function(){const d={};d[account.values[0]]=-amount;return d;})(), 'Kurum alacağı');
+  const id = makeId_('ALC');
+  const sheets = ensureReceivableSheets_();
+  withLock_(function() {
+    sheets.receivables.appendRow([
+      id,date,institution,amount,0,amount,receivableStatus_(amount,0,dueDate),dueDate,account.values[0],account.values[1],cleanText_(payload.note,300),new Date()
+    ]);
+    audit_(session.email, 'ALACAK_EKLENDİ', 'Alacak', id, institution + ' / ' + amount + ' TL / ' + account.values[1]);
+  });
+  return {ok:true,id:id};
+}
+
+function updateReceivable(token, payload) {
+  const session = requireAdmin_(token);
+  payload = payload || {};
+  ensureReceivableSheets_();
+  const id = cleanText_(payload.id, 60);
+  const current = findRowBy_(APP.sheets.receivables, 1, id);
+  if (!current) throw new Error('Alacak kaydı bulunamadı.');
+  const institution = cleanText_(payload.institution, 160);
+  const amount = positiveNumber_(payload.amount, 'Verilen borç tutarı');
+  const date = parseDate_(payload.date, 'Borç veriliş tarihi');
+  const dueDate = payload.dueDate ? parseDate_(payload.dueDate, 'Vade tarihi') : '';
+  const account = findRowBy_(APP.sheets.cashAccounts, 1, cleanText_(payload.accountId, 60));
+  const collected = Number(current.values[4]) || 0;
+  if (!institution) throw new Error('Borçlu kurum adı zorunludur.');
+  if (amount < collected) throw new Error('Verilen borç, tahsil edilmiş tutardan küçük olamaz.');
+  if (!account || account.values[4] !== true) throw new Error('Aktif bir kasa veya banka hesabı seçin.');
+  const deltas = {};
+  deltas[current.values[8]] = (deltas[current.values[8]] || 0) + (Number(current.values[3]) || 0);
+  deltas[account.values[0]] = (deltas[account.values[0]] || 0) - amount;
+  assertCashDeltas_(deltas, 'Alacak düzeltme');
+  const remaining = Math.round((amount-collected)*100)/100;
+  const ss = getDb_();
+  ss.getSheetByName(APP.sheets.receivables).getRange(current.row,2,1,10).setValues([[
+    date,institution,amount,collected,remaining,receivableStatus_(amount,collected,dueDate),dueDate,account.values[0],account.values[1],cleanText_(payload.note,300)
+  ]]);
+  const collectionSheet = ss.getSheetByName(APP.sheets.receivableCollections);
+  optionalDataRows_(APP.sheets.receivableCollections).forEach(function(r,index){if(r[2]===id)collectionSheet.getRange(index+2,4).setValue(institution);});
+  audit_(session.email, 'DÜZELTİLDİ', 'Alacak', id, institution + ' / ' + amount + ' TL');
+  return {ok:true};
+}
+
+function saveReceivableCollection(token, payload) {
+  const session = requireAdmin_(token);
+  payload = payload || {};
+  const sheets = ensureReceivableSheets_();
+  const receivableId = cleanText_(payload.receivableId, 60);
+  const amount = positiveNumber_(payload.amount, 'Tahsilat tutarı');
+  const date = parseDate_(payload.date, 'Tahsilat tarihi');
+  const account = findRowBy_(APP.sheets.cashAccounts, 1, cleanText_(payload.accountId,60));
+  if (!account || account.values[4] !== true) throw new Error('Aktif bir kasa veya banka hesabı seçin.');
+  const id = makeId_('ALT');
+  withLock_(function(){
+    const receivable = findRowBy_(APP.sheets.receivables, 1, receivableId);
+    if (!receivable) throw new Error('Alacak kaydı bulunamadı.');
+    if (amount > (Number(receivable.values[5])||0)+0.005) throw new Error('Tahsilat kalan alacaktan büyük olamaz.');
+    sheets.collections.appendRow([
+      id,date,receivableId,receivable.values[2],amount,cleanText_(payload.method,50),cleanText_(payload.note,300),new Date(),account.values[0],account.values[1]
+    ]);
+    recalculateReceivable_(receivableId);
+    audit_(session.email,'ALACAK_TAHSİLATI','Alacak Tahsilatı',id,receivable.values[2]+' / '+amount+' TL');
+  });
+  return {ok:true,id:id};
+}
+
+function updateReceivableCollection(token, payload) {
+  const session = requireAdmin_(token);
+  payload = payload || {};
+  ensureReceivableSheets_();
+  const id = cleanText_(payload.id,60);
+  const current = findRowBy_(APP.sheets.receivableCollections,1,id);
+  if (!current) throw new Error('Alacak tahsilatı bulunamadı.');
+  const receivable = findRowBy_(APP.sheets.receivables,1,current.values[2]);
+  if (!receivable) throw new Error('Bağlı alacak kaydı bulunamadı.');
+  const amount = positiveNumber_(payload.amount,'Tahsilat tutarı');
+  const allowed = (Number(receivable.values[5])||0)+(Number(current.values[4])||0);
+  if (amount > allowed+0.005) throw new Error('Tahsilat kalan alacaktan büyük olamaz.');
+  const date = parseDate_(payload.date,'Tahsilat tarihi');
+  const account = findRowBy_(APP.sheets.cashAccounts,1,cleanText_(payload.accountId,60));
+  if (!account || account.values[4] !== true) throw new Error('Aktif bir kasa veya banka hesabı seçin.');
+  const deltas={};
+  deltas[current.values[8]]=(deltas[current.values[8]]||0)-(Number(current.values[4])||0);
+  deltas[account.values[0]]=(deltas[account.values[0]]||0)+amount;
+  assertCashDeltas_(deltas,'Alacak tahsilatı düzeltme');
+  const sh=getDb_().getSheetByName(APP.sheets.receivableCollections);
+  sh.getRange(current.row,2).setValue(date);
+  sh.getRange(current.row,5,1,3).setValues([[amount,cleanText_(payload.method,50),cleanText_(payload.note,300)]]);
+  sh.getRange(current.row,9,1,2).setValues([[account.values[0],account.values[1]]]);
+  recalculateReceivable_(current.values[2]);
+  audit_(session.email,'DÜZELTİLDİ','Alacak Tahsilatı',id,amount+' TL');
+  return {ok:true};
+}
+
+function deleteReceivableCollection(token, collectionId) {
+  const session=requireAdmin_(token);
+  ensureReceivableSheets_();
+  const id=cleanText_(collectionId,60);
+  withLock_(function(){
+    const row=findRowBy_(APP.sheets.receivableCollections,1,id);
+    if(!row)throw new Error('Alacak tahsilatı bulunamadı.');
+    const deltas={};deltas[row.values[8]]=-(Number(row.values[4])||0);
+    assertCashDeltas_(deltas,'Alacak tahsilatı silme');
+    const receivableId=row.values[2];
+    getDb_().getSheetByName(APP.sheets.receivableCollections).deleteRow(row.row);
+    recalculateReceivable_(receivableId);
+    audit_(session.email,'SİLİNDİ','Alacak Tahsilatı',id,row.values[3]+' / '+row.values[4]+' TL');
+  });
+  return {ok:true};
+}
+
+function deleteReceivable(token, receivableId) {
+  const session=requireAdmin_(token);
+  ensureReceivableSheets_();
+  const id=cleanText_(receivableId,60);
+  withLock_(function(){
+    const row=findRowBy_(APP.sheets.receivables,1,id);
+    if(!row)throw new Error('Alacak kaydı bulunamadı.');
+    if(optionalDataRows_(APP.sheets.receivableCollections).some(function(r){return r[2]===id;}))throw new Error('Bu alacağa bağlı tahsilat var. Önce tahsilat hareketlerini silin.');
+    getDb_().getSheetByName(APP.sheets.receivables).deleteRow(row.row);
+    audit_(session.email,'SİLİNDİ','Alacak',id,row.values[2]+' / '+row.values[3]+' TL');
+  });
+  return {ok:true};
+}
+
 function saveCurrentExpense(token, payload) {
   const session = requireAdmin_(token);
   payload = payload || {};
@@ -3347,7 +3501,7 @@ function normalizeUserRole_(value) {
 
 function reconcileSystem(token) {
   const session=requireAdmin_(token);
-  let pledgeCount=0, staffCount=0, teacherCount=0, loanCount=0, currentExpenseCount=0;
+  let pledgeCount=0, staffCount=0, teacherCount=0, loanCount=0, receivableCount=0, currentExpenseCount=0;
   withLock_(function(){
     dataRows_(APP.sheets.pledges).forEach(function(r){recalculatePledge_(r[0]);pledgeCount++;});
     const staffCfg=expenseConfig_('staff');
@@ -3355,11 +3509,13 @@ function reconcileSystem(token) {
     const teacherCfg=expenseConfig_('teacher');
     dataRows_(APP.sheets.teacherCommitments).forEach(function(r){recalculateExpenseCommitment_(teacherCfg,r[0]);teacherCount++;});
     optionalDataRows_(APP.sheets.loans).forEach(function(r){recalculateLoan_(r[0]);loanCount++;});
+    ensureReceivableSheets_();
+    optionalDataRows_(APP.sheets.receivables).forEach(function(r){recalculateReceivable_(r[0]);receivableCount++;});
     optionalDataRows_(APP.sheets.currentExpenses).forEach(function(r){recalculateCurrentExpense_(r[0]);currentExpenseCount++;});
   });
   const negatives=optionalDataRows_(APP.sheets.cashAccounts).map(function(r){return {name:r[1],balance:cashAccountCurrentBalance_(r[0])};}).filter(function(x){return x.balance<0;});
-  audit_(session.email,'BAKIM','Sistem','','Taahhüt '+pledgeCount+', personel '+staffCount+', öğretmen '+teacherCount+', cari '+currentExpenseCount+', borç '+loanCount);
-  return {counts:{pledges:pledgeCount,staff:staffCount,teachers:teacherCount,currentExpenses:currentExpenseCount,loans:loanCount},negativeAccounts:negatives};
+  audit_(session.email,'BAKIM','Sistem','','Taahhüt '+pledgeCount+', personel '+staffCount+', öğretmen '+teacherCount+', cari '+currentExpenseCount+', borç '+loanCount+', alacak '+receivableCount);
+  return {counts:{pledges:pledgeCount,staff:staffCount,teachers:teacherCount,currentExpenses:currentExpenseCount,loans:loanCount,receivables:receivableCount},negativeAccounts:negatives};
 }
 
 function buildAppData_(session, filters) {
@@ -3446,6 +3602,7 @@ function buildAppData_(session, filters) {
     response.pledgePersonnelNames = uniquePledgePersonnelNames_(accessiblePledgeRows);
     response.students = studentData_(pledgeRows, collectionRows, periodCollections, start, end, applyToLists);
     response.debts = debtData_(start,end,applyToLists);
+    response.receivables = receivableData_(start,end,applyToLists);
     response.generalExpenses = generalExpenseData_(start,end,applyToLists);
     response.accountingImports = recentAccountingImports_(100).map(accountingImportDto_);
   }
@@ -3811,6 +3968,8 @@ function userDto_(r) {
 }
 function loanDto_(r) { return {id:r[0],date:isoDate_(r[1]),lender:personName_(r[2]),amount:n_(r[3]),repaid:n_(r[4]),remaining:n_(r[5]),status:r[6],accountId:r[7],accountName:r[8],note:r[9]}; }
 function loanRepaymentDto_(r) { return {id:r[0],date:isoDate_(r[1]),loanId:r[2],lender:personName_(r[3]),amount:n_(r[4]),method:r[5],note:r[6],accountId:r[8],accountName:r[9]}; }
+function receivableDto_(r) { return {id:r[0],date:isoDate_(r[1]),institution:personName_(r[2]),amount:n_(r[3]),collected:n_(r[4]),remaining:n_(r[5]),status:r[6],dueDate:isoDate_(r[7]),accountId:r[8],accountName:r[9],note:r[10]||''}; }
+function receivableCollectionDto_(r) { return {id:r[0],date:isoDate_(r[1]),receivableId:r[2],institution:personName_(r[3]),amount:n_(r[4]),method:r[5],note:r[6]||'',accountId:r[8],accountName:r[9]}; }
 function accountingImportDto_(r) { return {externalId:r[0],type:r[1],systemId:r[2],date:isoDate_(r[3]),amount:n_(r[4]),user:r[5],importedAt:r[6] instanceof Date?Utilities.formatDate(r[6],'Europe/Istanbul','dd.MM.yyyy HH:mm'):String(r[6]||'')}; }
 function recentAccountingImports_(limit) {
   const sh=getDb_().getSheetByName(APP.sheets.accountingImports);if(!sh)return [];
@@ -3871,6 +4030,21 @@ function debtData_(start,end,applyToLists) {
   const repaymentList=applyToLists?repayments.filter(function(r){return inRange_(r[1],start,end);}):repayments;
   return {loans:loanList.slice().reverse().map(loanDto_),repayments:repaymentList.slice().reverse().map(loanRepaymentDto_),summary:{borrowed:sum_(loans,3),repaid:sum_(repayments,4),remaining:sum_(loans,5)}};
 }
+function receivableData_(start,end,applyToLists) {
+  ensureReceivableSheets_();
+  const receivables=optionalDataRows_(APP.sheets.receivables);
+  const collections=optionalDataRows_(APP.sheets.receivableCollections);
+  const visibleReceivables=applyToLists?receivables.filter(function(r){return inRange_(r[1],start,end);}):receivables;
+  const visibleCollections=applyToLists?collections.filter(function(r){return inRange_(r[1],start,end);}):collections;
+  const today=isoDate_(new Date());
+  const items=visibleReceivables.slice().reverse().map(function(r){const dto=receivableDto_(r);if(dto.remaining>0&&dto.dueDate&&dto.dueDate<today)dto.status='Vadesi geçti';return dto;});
+  const overdue=receivables.filter(function(r){return n_(r[5])>0&&isoDate_(r[7])&&isoDate_(r[7])<today;});
+  return {
+    items:items,
+    collections:visibleCollections.slice().reverse().map(receivableCollectionDto_),
+    summary:{lent:sum_(receivables,3),collected:sum_(collections,4),remaining:sum_(receivables,5),overdue:sum_(overdue,5),overdueCount:overdue.length}
+  };
+}
 function generalExpenseData_(start,end,applyToLists) {
   const currentRows=optionalDataRows_(APP.sheets.currentExpenses);
   const paymentRows=optionalDataRows_(APP.sheets.currentExpensePayments);
@@ -3925,12 +4099,14 @@ function checkPortfolio_(collections, transfers, accountRows) {
 
 function accountTransferDto_(r){return {id:r[0],date:isoDate_(r[1]),sourceAccountId:r[2],sourceAccountName:r[3],targetAccountId:r[4],targetAccountName:r[5],amount:n_(r[6]),note:r[7]||'',sourceForeign:n_(r[8]),targetForeign:n_(r[9]),sourceRate:n_(r[10]),targetRate:n_(r[11]),checkId:r[12]||'',checkNo:r[13]||'',checkDueDate:isoDate_(r[14])};}
 
-function cashAccountDto_(r, collections, staffPayments, teacherPayments, loans, loanRepayments, currentExpensePayments, receiptExpenses, transfers) {
+function cashAccountDto_(r, collections, staffPayments, teacherPayments, loans, loanRepayments, currentExpensePayments, receiptExpenses, transfers, receivables, receivableCollections) {
   const collected=collections.filter(function(c){return c[12]===r[0];}).reduce(function(s,c){return s+(Number(c[7])||0);},0);
   const staffExpense=staffPayments.filter(function(p){return p[8]===r[0];}).reduce(function(s,p){return s+(Number(p[4])||0);},0);
   const teacherExpense=teacherPayments.filter(function(p){return p[8]===r[0];}).reduce(function(s,p){return s+(Number(p[4])||0);},0);
   const borrowed=loans.filter(function(x){return x[7]===r[0];}).reduce(function(s,x){return s+(Number(x[3])||0);},0);
   const debtRepaid=loanRepayments.filter(function(x){return x[8]===r[0];}).reduce(function(s,x){return s+(Number(x[4])||0);},0);
+  const receivableLent=(receivables||[]).filter(function(x){return x[8]===r[0];}).reduce(function(s,x){return s+n_(x[3]);},0);
+  const receivableCollected=(receivableCollections||[]).filter(function(x){return x[8]===r[0];}).reduce(function(s,x){return s+n_(x[4]);},0);
   const currentExpense=currentExpensePayments.filter(function(x){return x[6]===r[0];}).reduce(function(s,x){return s+(Number(x[4])||0);},0);
   const receiptExpense=receiptExpenses.filter(function(x){return x[6]===r[0];}).reduce(function(s,x){return s+(Number(x[4])||0);},0);
   const transferIn=(transfers||[]).filter(function(x){return x[4]===r[0];}).reduce(function(s,x){return s+n_(x[6]);},0);
@@ -3941,7 +4117,7 @@ function cashAccountDto_(r, collections, staffPayments, teacherPayments, loans, 
   const foreignCollected=collections.filter(function(c){return c[12]===r[0]&&String(c[22]||'')===currency;}).reduce(function(s,c){return s+(Number(c[23])||0);},0);
   const foreignTransferIn=(transfers||[]).filter(function(x){return x[4]===r[0];}).reduce(function(s,x){return s+n_(x[9]);},0);
   const foreignTransferOut=(transfers||[]).filter(function(x){return x[2]===r[0];}).reduce(function(s,x){return s+n_(x[8]);},0);
-  return {id:r[0],name:r[1],type:r[2],openingBalance:opening,collected:collected,borrowed:borrowed,staffExpense:staffExpense,teacherExpense:teacherExpense,currentExpense:currentExpense,receiptExpense:receiptExpense,debtRepaid:debtRepaid,transferIn:transferIn,transferOut:transferOut,totalExpense:staffExpense+teacherExpense+currentExpense+receiptExpense+debtRepaid,balance:opening+collected+borrowed+transferIn-transferOut-staffExpense-teacherExpense-currentExpense-receiptExpense-debtRepaid,active:r[4]===true,note:r[5],currency:currency,openingForeign:openingForeign,openingRate:n_(r[9]),foreignCollected:foreignCollected,foreignBalance:openingForeign+foreignCollected+foreignTransferIn-foreignTransferOut};
+  return {id:r[0],name:r[1],type:r[2],openingBalance:opening,collected:collected,borrowed:borrowed,receivableLent:receivableLent,receivableCollected:receivableCollected,staffExpense:staffExpense,teacherExpense:teacherExpense,currentExpense:currentExpense,receiptExpense:receiptExpense,debtRepaid:debtRepaid,transferIn:transferIn,transferOut:transferOut,totalExpense:staffExpense+teacherExpense+currentExpense+receiptExpense+debtRepaid+receivableLent,balance:opening+collected+borrowed+receivableCollected+transferIn-transferOut-staffExpense-teacherExpense-currentExpense-receiptExpense-debtRepaid-receivableLent,active:r[4]===true,note:r[5],currency:currency,openingForeign:openingForeign,openingRate:n_(r[9]),foreignCollected:foreignCollected,foreignBalance:openingForeign+foreignCollected+foreignTransferIn-foreignTransferOut};
 }
 function cashMovementDescription_(primary, details, note) {
   const parts=[];
@@ -3956,7 +4132,7 @@ function cashMovementDescription_(primary, details, note) {
   if(cleanNote)parts.push('Not: '+cleanNote);
   return parts.join(' · ');
 }
-function cashMovements_(accountRows, collections, staffPayments, teacherPayments, loans, loanRepayments, currentExpensePayments, receiptExpenses, staffCommitments, teacherCommitments, currentExpenses, transfers) {
+function cashMovements_(accountRows, collections, staffPayments, teacherPayments, loans, loanRepayments, currentExpensePayments, receiptExpenses, staffCommitments, teacherCommitments, currentExpenses, transfers, receivables, receivableCollections) {
   const accountMap={};accountRows.forEach(function(r){accountMap[String(r[0])]=r;});
   const staffMap={};(staffCommitments||[]).forEach(function(r){staffMap[String(r[0])]=r;});
   const teacherMap={};(teacherCommitments||[]).forEach(function(r){teacherMap[String(r[0])]=r;});
@@ -3966,6 +4142,8 @@ function cashMovements_(accountRows, collections, staffPayments, teacherPayments
   accountRows.forEach(function(r){if(n_(r[3])||n_(r[8]))add(r[0],r[6],r[0]+'-OPEN','Açılış',cashMovementDescription_('Açılış bakiyesi',[],r[5]),r[3],0,r[7],r[8],r[9]);});
   collections.forEach(function(r){add(r[12],r[1],r[0],r[2]?'Tahsilat':'Teberru',cashMovementDescription_(r[3],[['Faaliyet',r[20]],['Referans Nevi',collectionReferenceType_(r)],['Referans',r[5]],['Makbuz',r[18]]],r[9]),r[7],0,r[22],r[23],r[24]);});
   loans.forEach(function(r){add(r[7],r[1],r[0],'Borç alımı',cashMovementDescription_(r[2],[['İşlem','Borç alımı']],r[9]),r[3],0);});
+  (receivables||[]).forEach(function(r){add(r[8],r[1],r[0],'Kurum borcu verildi',cashMovementDescription_(r[2],[['İşlem','Diğer kuruma verilen borç'],['Vade',isoDate_(r[7])]],r[10]),0,r[3]);});
+  (receivableCollections||[]).forEach(function(r){add(r[8],r[1],r[0],'Alacak tahsilatı',cashMovementDescription_(r[3],[['İşlem','Kurum alacağı tahsilatı']],r[6]),r[4],0);});
   staffPayments.forEach(function(r){const c=staffMap[String(r[2])]||[];add(r[8],r[1],r[0],'Personel ödemesi',cashMovementDescription_(r[3],[['Ödeme türü',c[2]],['Dönem',c[3]]],r[6]||c[9]),0,r[4]);});
   teacherPayments.forEach(function(r){const c=teacherMap[String(r[2])]||[];add(r[8],r[1],r[0],'Öğretmen ödemesi',cashMovementDescription_(r[3],[['Ders',c[2]],['Dönem',c[3]]],r[6]||c[9]),0,r[4]);});
   loanRepayments.forEach(function(r){add(r[8],r[1],r[0],'Borç geri ödemesi',cashMovementDescription_(r[3],[['İşlem','Borç geri ödemesi']],r[6]),0,r[4]);});
@@ -3987,16 +4165,21 @@ function cashData_(collections) {
   const currentExpenses=optionalDataRows_(APP.sheets.currentExpenses);
   const accountRows=optionalDataRows_(APP.sheets.cashAccounts);
   const transfers=optionalDataRows_(APP.sheets.accountTransfers);
-  const accounts=accountRows.map(function(r){return cashAccountDto_(r,collections,staffPayments,teacherPayments,loans,loanRepayments,currentExpensePayments,receiptExpenses,transfers);});
+  ensureReceivableSheets_();
+  const receivables=optionalDataRows_(APP.sheets.receivables);
+  const receivableCollections=optionalDataRows_(APP.sheets.receivableCollections);
+  const accounts=accountRows.map(function(r){return cashAccountDto_(r,collections,staffPayments,teacherPayments,loans,loanRepayments,currentExpensePayments,receiptExpenses,transfers,receivables,receivableCollections);});
   const activeAccounts=accounts.filter(function(a){return a.active;});
   return {
     accounts:accounts,
-    movements:cashMovements_(accountRows,collections,staffPayments,teacherPayments,loans,loanRepayments,currentExpensePayments,receiptExpenses,staffCommitments,teacherCommitments,currentExpenses,transfers),
+    movements:cashMovements_(accountRows,collections,staffPayments,teacherPayments,loans,loanRepayments,currentExpensePayments,receiptExpenses,staffCommitments,teacherCommitments,currentExpenses,transfers,receivables,receivableCollections),
     transfers:transfers.slice().reverse().map(accountTransferDto_),
     checks:checkPortfolio_(collections,transfers,accountRows),
     totalBalance:activeAccounts.reduce(function(s,a){return s+a.balance;},0),
     totalCollected:activeAccounts.reduce(function(s,a){return s+a.collected;},0),
     totalBorrowed:activeAccounts.reduce(function(s,a){return s+a.borrowed;},0),
+    totalReceivableLent:activeAccounts.reduce(function(s,a){return s+a.receivableLent;},0),
+    totalReceivableCollected:activeAccounts.reduce(function(s,a){return s+a.receivableCollected;},0),
     totalStaffExpense:activeAccounts.reduce(function(s,a){return s+a.staffExpense;},0),
     totalTeacherExpense:activeAccounts.reduce(function(s,a){return s+a.teacherExpense;},0),
     totalCurrentExpense:activeAccounts.reduce(function(s,a){return s+a.currentExpense;},0),
@@ -4015,12 +4198,15 @@ function cashAccountCurrentBalance_(accountId) {
   const teacher=optionalDataRows_(APP.sheets.teacherPayments).filter(function(r){return r[8]===accountId;}).reduce(function(s,r){return s+(Number(r[4])||0);},0);
   const borrowed=optionalDataRows_(APP.sheets.loans).filter(function(r){return r[7]===accountId;}).reduce(function(s,r){return s+(Number(r[3])||0);},0);
   const debtRepaid=optionalDataRows_(APP.sheets.loanRepayments).filter(function(r){return r[8]===accountId;}).reduce(function(s,r){return s+(Number(r[4])||0);},0);
+  ensureReceivableSheets_();
+  const receivableLent=optionalDataRows_(APP.sheets.receivables).filter(function(r){return r[8]===accountId;}).reduce(function(s,r){return s+n_(r[3]);},0);
+  const receivableCollected=optionalDataRows_(APP.sheets.receivableCollections).filter(function(r){return r[8]===accountId;}).reduce(function(s,r){return s+n_(r[4]);},0);
   const currentExpense=optionalDataRows_(APP.sheets.currentExpensePayments).filter(function(r){return r[6]===accountId;}).reduce(function(s,r){return s+(Number(r[4])||0);},0);
   const receiptExpense=optionalDataRows_(APP.sheets.receiptExpenses).filter(function(r){return r[6]===accountId;}).reduce(function(s,r){return s+(Number(r[4])||0);},0);
   const transfers=optionalDataRows_(APP.sheets.accountTransfers);
   const transferIn=transfers.filter(function(r){return r[4]===accountId;}).reduce(function(s,r){return s+(Number(r[6])||0);},0);
   const transferOut=transfers.filter(function(r){return r[2]===accountId;}).reduce(function(s,r){return s+(Number(r[6])||0);},0);
-  return (Number(account.values[3])||0)+income+borrowed+transferIn-transferOut-staff-teacher-currentExpense-receiptExpense-debtRepaid;
+  return (Number(account.values[3])||0)+income+borrowed+receivableCollected+transferIn-transferOut-staff-teacher-currentExpense-receiptExpense-debtRepaid-receivableLent;
 }
 function assertCashDeltas_(deltas, operation) {
   Object.keys(deltas || {}).forEach(function(accountId) {
@@ -4043,6 +4229,7 @@ function updateAccountNameReferences_(accountId, accountName) {
   [
     [APP.sheets.collections, 13, 14], [APP.sheets.staffPayments, 9, 10], [APP.sheets.teacherPayments, 9, 10],
     [APP.sheets.loans, 8, 9], [APP.sheets.loanRepayments, 9, 10],
+    [APP.sheets.receivables, 9, 10], [APP.sheets.receivableCollections, 9, 10],
     [APP.sheets.currentExpensePayments, 7, 8], [APP.sheets.receiptExpenses, 7, 8]
   ].forEach(function(cfg) {
     const sh = getDb_().getSheetByName(cfg[0]);
@@ -4093,6 +4280,25 @@ function recalculateLoan_(loanId) {
   const remaining = Math.max(0, Math.round((total - repaid) * 100) / 100);
   const status = remaining <= 0 ? 'Kapandı' : (repaid > 0 ? 'Kısmi' : 'Açık');
   ss.getSheetByName(APP.sheets.loans).getRange(loan.row, 5, 1, 3).setValues([[repaid, remaining, status]]);
+}
+
+function receivableStatus_(total, collected, dueDate) {
+  const remaining=Math.max(0,(Number(total)||0)-(Number(collected)||0));
+  if(remaining<=0)return 'Kapandı';
+  if(dueDate&&isoDate_(dueDate)<isoDate_(new Date()))return 'Vadesi geçti';
+  return (Number(collected)||0)>0?'Kısmi':'Açık';
+}
+
+function recalculateReceivable_(receivableId) {
+  ensureReceivableSheets_();
+  const ss=getDb_();
+  const receivable=findRowBy_(APP.sheets.receivables,1,receivableId);
+  if(!receivable)return;
+  const collected=optionalDataRows_(APP.sheets.receivableCollections).filter(function(r){return r[2]===receivableId;}).reduce(function(s,r){return s+(Number(r[4])||0);},0);
+  const total=Number(receivable.values[3])||0;
+  const remaining=Math.max(0,Math.round((total-collected)*100)/100);
+  const status=receivableStatus_(total,collected,receivable.values[7]);
+  ss.getSheetByName(APP.sheets.receivables).getRange(receivable.row,5,1,3).setValues([[collected,remaining,status]]);
 }
 
 function monthLabel_(year, monthIndex) {
@@ -4402,7 +4608,7 @@ function makeId_(prefix){
     return originalRestorePledgeBackup(token, payload);
   };
 
-  const api = { approveCollection, bulkImportAccounting, bulkImportDonations, bulkSavePledges, bulkUpdateCollections, convertCollectionToDonation, convertDonationToCollection, convertPledgesToStudentAccruals, copyReferenceTargetsMonth, copyStaffCommitmentsMonth, copyTeacherAccrualsMonth, deleteAllDonations, deleteAllPledges, deleteCollection, deleteCurrentExpense, deleteCurrentExpensePayment, deleteExpensePayment, deleteLoan, deleteLoanRepayment, deletePledge, deleteReceiptExpense, deleteReferenceTarget, deleteStaffAccrual, deleteTeacherAccrual, generateFullDataBackup, generateMonthlyStaffCommitments, generateMonthlyTeacherAccruals, generatePersonnelPledgePdf, generateReferenceTargetsPdf, generateTeacherPaymentReceiptPdf, getAppData, getDataRevision, getRamadanModule, login, logout, reconcileSystem, rejectCollection, reopenCollectionApproval, resetUserLoginAttempts, restorePledgeBackup, saveAccountTransfer, saveBulkCollections, saveBulkExpensePayments, saveBulkReferenceTargets, saveCashAccount, saveCollection, saveCollectionColumnPreferences, saveCurrentExpense, saveCurrentExpensePayment, saveExpenseCommitment, saveExpensePayment, saveLoan, saveLoanRepayment, savePledge, savePledgeColumnPreferences, saveQuickDonation, saveRamadanTargets, saveReceiptExpense, saveReferenceTarget, saveStaffPlanSet, saveStudentAccrual, saveTeacherPlan, saveUser, setCashAccountActive, setPledgeReceivableStatus, setReferenceTargetActive, setStaffPlanActive, setTeacherPlanActive, setUserActive, touchSession, updateCashAccount, updateCollection, updateCurrentExpense, updateCurrentExpensePayment, updateExpensePayment, updateLoan, updateLoanRepayment, updatePledge, updateReceiptExpense, updateReferenceTarget, updateStaffAccrual, updateStaffPlan, updateStudentAccrual, updateTeacherAccrual, updateTeacherPlan, updateUser };
+  const api = { approveCollection, bulkImportAccounting, bulkImportDonations, bulkSavePledges, bulkUpdateCollections, convertCollectionToDonation, convertDonationToCollection, convertPledgesToStudentAccruals, copyReferenceTargetsMonth, copyStaffCommitmentsMonth, copyTeacherAccrualsMonth, deleteAllDonations, deleteAllPledges, deleteCollection, deleteCurrentExpense, deleteCurrentExpensePayment, deleteExpensePayment, deleteLoan, deleteLoanRepayment, deletePledge, deleteReceiptExpense, deleteReceivable, deleteReceivableCollection, deleteReferenceTarget, deleteStaffAccrual, deleteTeacherAccrual, generateFullDataBackup, generateMonthlyStaffCommitments, generateMonthlyTeacherAccruals, generatePersonnelPledgePdf, generateReferenceTargetsPdf, generateTeacherPaymentReceiptPdf, getAppData, getDataRevision, getRamadanModule, login, logout, reconcileSystem, rejectCollection, reopenCollectionApproval, resetUserLoginAttempts, restorePledgeBackup, saveAccountTransfer, saveBulkCollections, saveBulkExpensePayments, saveBulkReferenceTargets, saveCashAccount, saveCollection, saveCollectionColumnPreferences, saveCurrentExpense, saveCurrentExpensePayment, saveExpenseCommitment, saveExpensePayment, saveLoan, saveLoanRepayment, savePledge, savePledgeColumnPreferences, saveQuickDonation, saveRamadanTargets, saveReceiptExpense, saveReceivable, saveReceivableCollection, saveReferenceTarget, saveStaffPlanSet, saveStudentAccrual, saveTeacherPlan, saveUser, setCashAccountActive, setPledgeReceivableStatus, setReferenceTargetActive, setStaffPlanActive, setTeacherPlanActive, setUserActive, touchSession, updateCashAccount, updateCollection, updateCurrentExpense, updateCurrentExpensePayment, updateExpensePayment, updateLoan, updateLoanRepayment, updatePledge, updateReceiptExpense, updateReceivable, updateReceivableCollection, updateReferenceTarget, updateStaffAccrual, updateStaffPlan, updateStudentAccrual, updateTeacherAccrual, updateTeacherPlan, updateUser };
   const googleMethods = new Set(["generateReferenceTargetsPdf","generateTeacherPaymentReceiptPdf"]);
   return {
     googleMethods,
