@@ -3,7 +3,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='125';
+const PWA_BUILD='126';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const GOLD_ACCOUNT_TYPES=['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN'];
 const TRACKED_ASSET_ACCOUNT_TYPES=['DÖVİZ','ALTIN'];
@@ -337,7 +337,7 @@ function collectionFiltersModal(){
 }
 function applyCollectionFilters(){const value=id=>$('#'+id)?.value||'';state.collectionFilters[state.collectionTab]={year:value('cfYear'),activity:value('cfActivity'),subActivity:value('cfSubActivity'),fullName:value('cfFullName').trim(),payer:value('cfPayer').trim(),phone:value('cfPhone').trim(),reference:value('cfReference'),donationType:value('cfDonationType'),group:value('cfGroup'),accrualMin:value('cfAccrualMin'),accrualMax:value('cfAccrualMax'),paidMin:value('cfPaidMin'),paidMax:value('cfPaidMax'),remainingMin:value('cfRemainingMin'),remainingMax:value('cfRemainingMax'),notes:value('cfNotes').trim(),dateStart:value('cfDateStart'),dateEnd:value('cfDateEnd'),receiptNo:value('cfReceiptNo').trim(),id:value('cfId').trim(),method:value('cfMethod'),accountName:value('cfAccountName'),approvalStatus:value('cfApprovalStatus')};$('#modal').close();resetPage('collections');renderCollections()}
 function clearCollectionFilters(){state.collectionFilters[state.collectionTab]=emptyCollectionFilters();resetPage('collections');renderCollections();toast('Seçili sekmenin filtreleri temizlendi.')}
-function setCollectionTab(tab){state.collectionTab=['collections','donations','ramadan'].includes(tab)?tab:'collections';resetPage('collections');renderCollections()}
+function setCollectionTab(tab){state.collectionTab=['collections','donations','ramadan','ramadanAdd'].includes(tab)?tab:'collections';resetPage('collections');renderCollections()}
 function setCollectionSort(value){state.collectionSort=state.collectionSort||{};state.collectionSort[state.collectionTab]=value||'date-desc';resetPage('collections');renderCollections()}
 function collectionMatchesFilters(x,a,f){const contains=(value,query)=>!query||normalizeSearch(value).includes(normalizeSearch(query));const eq=(value,query)=>!query||normalizeSearch(value)===normalizeSearch(query);const bounded=(value,min,max)=>(min===''||Number(value)>=Number(min))&&(max===''||Number(value)<=Number(max));return eq(a.year,f.year)&&eq(a.activity,f.activity)&&eq(a.subActivity,f.subActivity)&&contains(a.fullName,f.fullName)&&contains(a.payer,f.payer)&&contains(a.phone,f.phone)&&eq(a.reference,f.reference)&&eq(a.donationType,f.donationType)&&eq(a.group,f.group)&&bounded(a.accrual,f.accrualMin,f.accrualMax)&&bounded(a.paid,f.paidMin,f.paidMax)&&bounded(a.remaining,f.remainingMin,f.remainingMax)&&contains(a.notes,f.notes)&&(!f.dateStart||String(x.date||'')>=f.dateStart)&&(!f.dateEnd||String(x.date||'')<=f.dateEnd)&&contains(x.receiptNo,f.receiptNo)&&contains(x.id,f.id)&&eq(x.method,f.method)&&eq(x.accountName,f.accountName)&&eq(x.approvalStatus,f.approvalStatus)}
 function startCollectionBulkEdit(){if(!isApprover())return;state.collectionBulkEdit={active:true,saving:false,drafts:{}};renderCollections();toast('Toplu düzenleme açıldı. Sekmeler ve sayfalar arasında geçerken değişiklikler korunur.')}
@@ -363,6 +363,7 @@ function saveCollectionBulkEdit(){
 }
 function renderCollections(){
   if(state.collectionTab==='ramadan'){renderRamadanModule();return}
+  if(state.collectionTab==='ramadanAdd'){renderRamadanDonationEntry();return}
   heading('Tahsilatlar ve teberru','Taahhüde bağlı tahsilatlar ile doğrudan teberru kayıtları ayrı izlenir');
   const f=currentCollectionFilters();
   const allCollections=state.data.collections||[];const collectionCount=allCollections.filter(x=>!x.direct).length;const donationCount=allCollections.filter(x=>x.direct).length;
@@ -389,13 +390,103 @@ function renderCollections(){
 
 function collectionIncomeTabs(collectionCount,donationCount){
   const all=state.data?.collections||[];const collections=collectionCount==null?all.filter(x=>!x.direct).length:collectionCount;const donations=donationCount==null?all.filter(x=>x.direct).length:donationCount;
-  return `<div class="tabs income-tabs"><button class="tab ${state.collectionTab==='collections'?'active':''}" onclick="setCollectionTab('collections')">Tahsilatlar (${collections})</button><button class="tab ${state.collectionTab==='donations'?'active':''}" onclick="setCollectionTab('donations')">Teberru (${donations})</button><button class="tab ramadan-tab ${state.collectionTab==='ramadan'?'active':''}" onclick="setCollectionTab('ramadan')">Ramazan-ı Şerif</button></div>`;
+  return `<div class="tabs income-tabs"><button class="tab ${state.collectionTab==='collections'?'active':''}" onclick="setCollectionTab('collections')">Tahsilatlar (${collections})</button><button class="tab ${state.collectionTab==='donations'?'active':''}" onclick="setCollectionTab('donations')">Teberru (${donations})</button><button class="tab ramadan-tab ${state.collectionTab==='ramadan'?'active':''}" onclick="setCollectionTab('ramadan')">Ramazan-ı Şerif</button><button class="tab ramadan-tab ${state.collectionTab==='ramadanAdd'?'active':''}" onclick="setCollectionTab('ramadanAdd')">Ramazan-ı Şerif teberru ekle</button></div>`;
 }
 function ramadanStatusClass(value){return value==='Tamamlandı'?'green':value==='Hedef tamamlanmadı'?'red':'amber'}
 function ramadanPercent(value){return '%'+((Number(value)||0)*100).toFixed(1)}
 function ramadanVisibleRows(){
   let rows=[...(state.ramadanData?.rows||[])];const type=normalizeSearch(state.ramadanReferenceType||'');if(type)rows=rows.filter(x=>String(x.referenceType||'').split(' / ').some(value=>normalizeSearch(value)===type));
   const sorters={'income-desc':(a,b)=>b.totalIncome-a.totalIncome,'rate-desc':(a,b)=>b.rate-a.rate,'remaining-desc':(a,b)=>b.remaining-a.remaining,'reference-asc':(a,b)=>a.reference.localeCompare(b.reference,'tr')};return rows.sort(sorters[state.ramadanSort]||sorters['income-desc']);
+}
+function ramadanEntryState(){
+  if(!state.ramadanEntry){const now=new Date();const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);state.ramadanEntry={reference:'',referenceType:'',subActivity:'',accountId:'',method:'',date:today,note:'Ramazan-ı Şerif teberrusu',rows:Array.from({length:5},()=>({name:'',amount:''})),saving:false,progress:''}}
+  return state.ramadanEntry;
+}
+function ramadanEntryCaptureHeader(){
+  const e=ramadanEntryState();
+  const v=id=>{const el=document.getElementById(id);return el?el.value:null};
+  [['reference','fReference'],['referenceType','rdeRefType'],['subActivity','rdeSubActivity'],['accountId','rdeAccount'],['method','rdeMethod'],['date','rdeDate'],['note','rdeNote']].forEach(([k,id])=>{const x=v(id);if(x!==null)e[k]=x});
+}
+function ramadanEntryTotals(){const rows=ramadanEntryState().rows;let count=0,total=0;rows.forEach(r=>{const a=flexibleClientNumber(r.amount);if(String(r.name||'').trim()&&a>0){count++;total+=a}});return {count,total}}
+function ramadanEntryUpdateTotals(){const t=ramadanEntryTotals();const el=document.getElementById('rdeTotals');if(el)el.innerHTML=`<span>${t.count} bağış</span><strong>${money(t.total)}</strong>`}
+function ramadanEntryRowHtml(r,i){return `<tr data-i="${i}"><td class="rde-no">${i+1}</td><td><input class="rde-name" value="${esc(r.name)}" placeholder="Bağışçı adı" oninput="ramadanEntryRowInput(${i},'name',this.value)" autocomplete="off"></td><td><input class="rde-amount" value="${esc(r.amount)}" placeholder="0,00" inputmode="decimal" oninput="ramadanEntryRowInput(${i},'amount',this.value)" onkeydown="ramadanEntryAmountKey(event,${i})"></td><td class="rde-del"><button class="btn tiny danger" type="button" title="Satırı sil" onclick="ramadanEntryRemoveRow(${i})" ${ramadanEntryState().saving?'disabled':''}>×</button></td></tr>`}
+function ramadanEntryRowInput(i,key,value){const e=ramadanEntryState();if(e.rows[i])e.rows[i][key]=value;ramadanEntryUpdateTotals()}
+function ramadanEntryAddRows(n=1){ramadanEntryCaptureHeader();const e=ramadanEntryState();for(let k=0;k<n;k++)e.rows.push({name:'',amount:''});renderRamadanDonationEntry();const inputs=document.querySelectorAll('.rde-name');const target=inputs[e.rows.length-n];if(target)target.focus()}
+function ramadanEntryRemoveRow(i){ramadanEntryCaptureHeader();const e=ramadanEntryState();e.rows.splice(i,1);if(!e.rows.length)e.rows.push({name:'',amount:''});renderRamadanDonationEntry()}
+function ramadanEntryAmountKey(ev,i){if(ev.key!=='Enter')return;ev.preventDefault();const e=ramadanEntryState();if(i===e.rows.length-1){ramadanEntryAddRows(1);return}const next=document.querySelectorAll('.rde-name')[i+1];if(next)next.focus()}
+function ramadanEntryClear(){if(!confirm('Girilen satırlar temizlensin mi?'))return;ramadanEntryCaptureHeader();const e=ramadanEntryState();e.rows=Array.from({length:5},()=>({name:'',amount:''}));e.progress='';renderRamadanDonationEntry()}
+function renderRamadanDonationEntry(){
+  heading('Ramazan-ı Şerif teberru ekle','Referansı bir kez seçin, bağışçı ve tutarları satır satır yazın');
+  const e=ramadanEntryState();
+  const subOptions=donationSubActivityOptions(e.subActivity);
+  if(!e.subActivity){const ram=subOptions.find(x=>/ramazan/i.test(normalizeSearch(x)));e.subActivity=ram||subOptions[0]||''}
+  const accounts=collectionAccountOptions(false);
+  if(!e.accountId&&accounts.length)e.accountId=accounts[0].value;
+  const methods=state.data.methods||[];
+  if(!e.method&&methods.length)e.method=methods[0];
+  const opt=(items,cur)=>items.map(x=>{const v=typeof x==='object'?x.value:x,l=typeof x==='object'?x.label:x;return `<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(l)}</option>`}).join('');
+  const head=`<div class="form-grid rde-head">
+    ${operationReferenceField(e.reference,'Referans (sabit)')}
+    <label>Referans Nevi<select id="rdeRefType">${opt([''].concat(PLEDGE_REFERENCE_TYPES),e.referenceType)}</select></label>
+    <label>Alt Faaliyet<select id="rdeSubActivity">${opt(subOptions,e.subActivity)}</select></label>
+    <label>Gelirin gireceği kasa / banka<select id="rdeAccount">${opt(accounts,e.accountId)}</select></label>
+    <label>Ödeme yöntemi<select id="rdeMethod">${opt(methods,e.method)}</select></label>
+    <label>Tarih<input id="rdeDate" type="date" value="${esc(e.date)}"></label>
+    <label class="wide">Açıklama (tüm satırlara yazılır)<input id="rdeNote" value="${esc(e.note)}"></label>
+  </div>`;
+  const rows=e.rows.map(ramadanEntryRowHtml).join('');
+  const grid=`<div class="table-wrap rde-wrap"><table class="data-table rde-table"><thead><tr><th>#</th><th>Bağışçı</th><th class="money">Tutar (TL)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const foot=`<div class="rde-foot"><div class="actions"><button class="btn secondary" type="button" onclick="ramadanEntryAddRows(1)" ${e.saving?'disabled':''}>+ Satır ekle</button><button class="btn ghost-dark" type="button" onclick="ramadanEntryAddRows(5)" ${e.saving?'disabled':''}>+5 satır</button><button class="btn ghost-dark" type="button" onclick="ramadanEntryClear()" ${e.saving?'disabled':''}>Temizle</button></div><div id="rdeTotals" class="rde-totals"></div><button class="btn primary" type="button" onclick="saveRamadanDonationEntry()" ${e.saving?'disabled':''}>${e.saving?'Kaydediliyor…':'Tümünü kaydet'}</button></div>${e.progress?`<div class="rde-progress">${esc(e.progress)}</div>`:''}`;
+  const hint=isApprover()?'Kayıtlar onaylı olarak eklenir ve Ramazan-ı Şerif raporundaki teberrulara yansır.':'Kayıtlar onaya gönderilir; onaylandıktan sonra raporlara yansır.';
+  const ae=document.activeElement;let focus=null;
+  if(ae&&ae.closest&&ae.closest('#content')){const tr=ae.closest('tr[data-i]');focus={id:ae.id,cls:ae.classList.contains('rde-name')?'rde-name':ae.classList.contains('rde-amount')?'rde-amount':'',i:tr?Number(tr.dataset.i):-1,start:ae.selectionStart,end:ae.selectionEnd}}
+  $('#content').innerHTML=`<div class="ramadan-shell">${collectionIncomeTabs()}${panel('Hızlı teberru girişi',head+grid+foot,'',hint+' Tutar alanında Enter ile alt satıra geçilir.')}</div>`;
+  const headEl=document.querySelector('.rde-head');if(headEl){headEl.addEventListener('input',ramadanEntryCaptureHeader);headEl.addEventListener('change',ramadanEntryCaptureHeader)}
+  if(focus){let el=null;if(focus.cls&&focus.i>=0)el=document.querySelectorAll('.'+focus.cls)[focus.i];else if(focus.id)el=document.getElementById(focus.id);if(el){el.focus();try{if(focus.start!=null)el.setSelectionRange(focus.start,focus.end)}catch(_){}}}
+  ramadanEntryUpdateTotals();
+}
+async function saveRamadanDonationEntry(){
+  ramadanEntryCaptureHeader();
+  const e=ramadanEntryState();
+  if(e.saving)return;
+  const reference=String(e.reference||'').trim();
+  if(!reference){toast('Önce referansı seçin.',true);return}
+  if(!e.subActivity){toast('Alt faaliyet seçin.',true);return}
+  if(!e.accountId){toast('Kasa / banka hesabı seçin.',true);return}
+  if(!e.method){toast('Ödeme yöntemi seçin.',true);return}
+  if(!e.date){toast('Tarih seçin.',true);return}
+  const items=[];
+  for(let i=0;i<e.rows.length;i++){
+    const r=e.rows[i];const name=String(r.name||'').trim();const raw=String(r.amount||'').trim();
+    if(!name&&!raw)continue;
+    const amount=flexibleClientNumber(raw);
+    if(!name){toast((i+1)+'. satırda bağışçı adı eksik.',true);return}
+    if(!(amount>0)){toast((i+1)+'. satırda tutar geçersiz.',true);return}
+    items.push({row:r,name,amount});
+  }
+  if(!items.length){toast('Kaydedilecek bağış yok. Bağışçı ve tutar yazın.',true);return}
+  const total=items.reduce((s,x)=>s+x.amount,0);
+  if(!confirm(`${reference} referansıyla ${items.length} bağış (${money(total)}) kaydedilsin mi?`))return;
+  e.saving=true;e.progress='';renderRamadanDonationEntry();
+  let saved=0,pending=0;
+  try{
+    for(const item of items){
+      e.progress=`${saved+1} / ${items.length} kaydediliyor…`;const p=document.querySelector('.rde-progress');if(p)p.textContent=e.progress;else renderRamadanDonationEntry();
+      const r=await server('saveQuickDonation',state.token,{donationType:canonicalDonationSubActivity(e.subActivity),activity:'GENEL TEBERRU',fullName:item.name,payer:item.name,reference,referenceType:e.referenceType,group:'',amount:item.amount,date:e.date,method:e.method,accountId:e.accountId,note:e.note});
+      saved++;if(r&&r.approvalStatus==='BEKLİYOR')pending++;
+      const idx=e.rows.indexOf(item.row);if(idx>=0)e.rows.splice(idx,1);
+    }
+    e.progress='';
+    toast(`${saved} bağış kaydedildi (${money(total)})${pending?'; onaya gönderildi':''}.`);
+  }catch(err){
+    e.progress=`${saved} bağış kaydedildi. Kalan satırlar listede duruyor: ${err.message}`;
+    toast(err.message,true);
+  }finally{
+    e.saving=false;
+    if(!e.rows.length)e.rows=Array.from({length:5},()=>({name:'',amount:''}));
+    if(saved){state.ramadanData=null;scheduleDataSync()}
+    if(state.view==='collections'&&state.collectionTab==='ramadanAdd')renderRamadanDonationEntry();
+  }
 }
 async function refreshRamadanModuleData(){if(state.view==='collections'&&state.collectionTab==='ramadan'&&state.ramadanData)state.ramadanData=await server('getRamadanModule',state.token,state.ramadanRange)}
 function renderRamadanModule(){
