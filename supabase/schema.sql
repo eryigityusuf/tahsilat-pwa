@@ -133,8 +133,16 @@ begin
     end if;
     return jsonb_build_object('committed', true, 'response', previous.response, 'duplicate', true);
   end if;
-  if m.revision <> p_revision then return jsonb_build_object('committed', false); end if;
   if not m.initialized then raise exception 'NOT_READY'; end if;
+
+  business := jsonb_array_length(coalesce(p_patch->'rows', '[]'::jsonb)) > 0
+    or coalesce(p_patch->'truncate', '{}'::jsonb) <> '{}'::jsonb
+    or coalesce(p_patch->'props', 'null'::jsonb) <> 'null'::jsonb;
+
+  -- Yalnızca oturum/önbellek yazan istekler (8 sn'lik kontroller, oturum
+  -- yenileme) ortak sürümü artırmaz ve sürüm denetimine takılmaz. Böylece
+  -- açık ekranlar, aynı anda girilen gerçek kayıtlarla çakışmaz.
+  if business and m.revision <> p_revision then return jsonb_build_object('committed', false); end if;
 
   new_sizes := m.sizes;
   for entry in select value from jsonb_array_elements(coalesce(p_patch->'rows', '[]'::jsonb)) loop
@@ -165,18 +173,14 @@ begin
     end if;
   end loop;
 
-  business := jsonb_array_length(coalesce(p_patch->'rows', '[]'::jsonb)) > 0
-    or coalesce(p_patch->'truncate', '{}'::jsonb) <> '{}'::jsonb
-    or coalesce(p_patch->'props', 'null'::jsonb) <> 'null'::jsonb;
-
-  update public.tahsilat_meta
-  set revision = revision + 1,
-      props = case when coalesce(p_patch->'props', 'null'::jsonb) = 'null'::jsonb then props else p_patch->'props' end,
-      sizes = new_sizes,
-      updated_at = now()
-  where id = 1;
-
   if business then
+    update public.tahsilat_meta
+    set revision = revision + 1,
+        props = case when coalesce(p_patch->'props', 'null'::jsonb) = 'null'::jsonb then props else p_patch->'props' end,
+        sizes = new_sizes,
+        updated_at = now()
+    where id = 1;
+
     insert into public.tahsilat_backups(request_id, revision, payload)
     values (p_id, m.revision + 1, jsonb_build_object(
       'version', 1, 'revision', m.revision + 1, 'method', p_method,
