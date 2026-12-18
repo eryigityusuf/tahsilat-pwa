@@ -3,7 +3,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='124';
+const PWA_BUILD='125';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const GOLD_ACCOUNT_TYPES=['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN'];
 const TRACKED_ASSET_ACCOUNT_TYPES=['DÖVİZ','ALTIN'];
@@ -588,7 +588,81 @@ async function submitReferenceTarget(){await submit('saveReferenceTarget',refere
 async function submitReferenceTargetEdit(id){await submit('updateReferenceTarget',referenceTargetPayload(id))}
 async function toggleReferenceTarget(id,active){if(!confirm(active?'Hedef aktif yapılsın mı?':'Hedef pasif yapılsın mı?'))return;await submit('setReferenceTargetActive',id,active)}
 async function removeReferenceTarget(id){if(!confirm('Bu referans hedefi silinsin mi?'))return;await submit('deleteReferenceTarget',id)}
-async function downloadReferenceTargetsPdf(){setBusy(true);try{const r=await server('generateReferenceTargetsPdf',state.token,state.targetSort,state.targetPeriod,referenceTargetType(),state.targetIncludeParentDonations!==false);downloadBase64File(r);toast('Teberru ve tahsilat hedef raporu indirildi.')}catch(e){toast(e.message,true)}finally{setBusy(false)}}
+const PDFMAKE_SOURCES=[['https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/pdfmake.min.js','https://cdn.jsdelivr.net/npm/pdfmake@0.2.12/build/vfs_fonts.js'],['https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.12/pdfmake.min.js','https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.12/vfs_fonts.js']];
+let pdfMakeLoading=null;
+function loadScriptOnce(src){return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=resolve;s.onerror=()=>{s.remove();reject(new Error('PDF aracı yüklenemedi.'))};document.head.appendChild(s)})}
+function loadPdfMake(){
+  if(window.pdfMake&&window.pdfMake.vfs)return Promise.resolve(window.pdfMake);
+  if(pdfMakeLoading)return pdfMakeLoading;
+  pdfMakeLoading=(async()=>{let lastError;for(const [lib,fonts] of PDFMAKE_SOURCES){try{if(!window.pdfMake)await loadScriptOnce(lib);if(!window.pdfMake.vfs)await loadScriptOnce(fonts);if(window.pdfMake&&window.pdfMake.vfs)return window.pdfMake}catch(e){lastError=e}}pdfMakeLoading=null;throw lastError||new Error('PDF aracı yüklenemedi. İnternet bağlantınızı kontrol edin.')})();
+  return pdfMakeLoading;
+}
+const pdfPercent=v=>'%'+((Number(v)||0)*100).toFixed(1).replace('.',',');
+const pdfNow=()=>new Intl.DateTimeFormat('tr-TR',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Istanbul'}).format(new Date());
+function pdfFileName(text){return String(text||'rapor').toLocaleLowerCase('tr-TR').replace(/ı/g,'i').replace(/ğ/g,'g').replace(/ü/g,'u').replace(/ş/g,'s').replace(/ö/g,'o').replace(/ç/g,'c').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'rapor'}
+function pdfCards(cards,perRow){
+  const rows=[];for(let i=0;i<cards.length;i+=perRow)rows.push(cards.slice(i,i+perRow));
+  return rows.map(row=>({columns:row.map(([label,value])=>({stack:[{text:label,fontSize:7,color:'#687889',bold:true},{text:value,fontSize:11,bold:true,color:'#102A43',margin:[0,3,0,0]}],margin:[0,0,0,0]})),columnGap:8,margin:[0,0,0,8]}));
+}
+function pdfTable(headers,rows,moneyCols,emptyText,totalRow,starCols=[0]){
+  const body=[headers.map(h=>({text:h,style:'th'}))];
+  if(!rows.length)body.push([{text:emptyText,colSpan:headers.length,color:'#687889'},...headers.slice(1).map(()=>'')]);
+  rows.forEach(r=>body.push(r.map((c,i)=>({text:String(c??''),alignment:moneyCols.includes(i)?'right':'left'}))));
+  if(totalRow)body.push(totalRow.map((c,i)=>({text:String(c??''),bold:true,fillColor:'#EEF3F7',alignment:moneyCols.includes(i)?'right':'left'})));
+  return {table:{headerRows:1,widths:headers.map((h,i)=>starCols.includes(i)?'*':'auto'),body},layout:{fillColor:(i)=>i===0?'#163A5F':(i%2===0?'#F7FAFC':null),hLineColor:()=>'#DCE4EA',vLineColor:()=>'#DCE4EA',hLineWidth:()=>0.5,vLineWidth:()=>0.5,paddingLeft:()=>4,paddingRight:()=>4,paddingTop:()=>3,paddingBottom:()=>3},fontSize:7.5};
+}
+async function downloadPdfDocument(fileName,content){
+  const pdfMake=await loadPdfMake();
+  const doc={pageSize:'A4',pageOrientation:'landscape',pageMargins:[24,24,24,28],defaultStyle:{font:'Roboto',fontSize:8,color:'#102A43'},styles:{title:{fontSize:15,bold:true,alignment:'center'},meta:{fontSize:8,color:'#657180',alignment:'center',margin:[0,2,0,12]},h2:{fontSize:11,bold:true,margin:[0,10,0,6]},th:{bold:true,color:'#FFFFFF',fontSize:7.5}},footer:(page,count)=>({text:page+' / '+count,alignment:'right',fontSize:7,color:'#8796A5',margin:[0,0,24,0]}),content};
+  await new Promise((resolve,reject)=>{try{pdfMake.createPdf(doc).download(fileName,resolve)}catch(e){reject(e)}});
+}
+async function downloadReferenceTargetsPdf(){
+  setBusy(true);
+  try{
+    const source=state.targetIncludeParentDonations!==false?state.data.referenceTargets:state.data.referenceTargetsWithoutParents;
+    let items=((source&&source.items)||[]).filter(x=>x.active);
+    const periodKey=String(state.targetPeriod||'');
+    if(/^\d{4}-\d{2}$/.test(periodKey))items=items.filter(x=>String(x.start||'').slice(0,7)===periodKey);
+    const sorters={'combined-actual':(a,b)=>(Number(b.actualPledged)+Number(b.actualCollected))-(Number(a.actualPledged)+Number(a.actualCollected)),'pledge-target':(a,b)=>b.pledgeTarget-a.pledgeTarget,'pledge-actual':(a,b)=>b.actualPledged-a.actualPledged,'pledge-rate':(a,b)=>b.pledgeRate-a.pledgeRate,'collection-target':(a,b)=>b.collectionTarget-a.collectionTarget,'collection-actual':(a,b)=>b.actualCollected-a.actualCollected,'collection-rate':(a,b)=>b.collectionRate-a.collectionRate,'name':(a,b)=>String(a.reference).localeCompare(String(b.reference),'tr')};
+    items=items.slice().sort(sorters[state.targetSort]||sorters['collection-rate']);
+    if(!items.length)throw new Error('PDF için aktif referans hedefi bulunamadı.');
+    const s=items.reduce((t,x)=>{t.pledgeTarget+=Number(x.pledgeTarget)||0;t.actualPledged+=Number(x.actualPledged)||0;t.collectionTarget+=Number(x.collectionTarget)||0;t.actualCollected+=Number(x.actualCollected)||0;return t},{pledgeTarget:0,actualPledged:0,collectionTarget:0,actualCollected:0});
+    const totalTarget=s.pledgeTarget+s.collectionTarget,totalActual=s.actualPledged+s.actualCollected;
+    const title='TEBERRU VE TAHSİLAT HEDEF PERFORMANS RAPORU';
+    const rows=items.map(x=>[x.reference,date(x.start)+' - '+date(x.end),money(x.pledgeTarget),money(x.actualPledged),pdfPercent(x.pledgeRate),money(x.collectionTarget),money(x.actualCollected),money(x.totalActual),pdfPercent(x.collectionRate),money(x.collectionRemaining),x.achievementStatus||'']);
+    const total=['GENEL TOPLAM','',money(s.pledgeTarget),money(s.actualPledged),pdfPercent(s.pledgeTarget?s.actualPledged/s.pledgeTarget:0),money(s.collectionTarget),money(s.actualCollected),money(totalActual),pdfPercent(s.collectionTarget?s.actualCollected/s.collectionTarget:0),money(Math.max(0,s.collectionTarget-s.actualCollected)),''];
+    await downloadPdfDocument('teberru-tahsilat-hedef-performans.pdf',[
+      {text:title,style:'title'},
+      {text:(/^\d{4}-\d{2}$/.test(periodKey)?'Hedef dönemi: '+periodKey+'  ·  ':'')+'Rapor tarihi: '+pdfNow(),style:'meta'},
+      ...pdfCards([['TEBERRU HEDEFİ',money(s.pledgeTarget)],['GERÇEKLEŞEN TEBERRU',money(s.actualPledged)],['TAHSİLAT HEDEFİ',money(s.collectionTarget)],['TOPLAM TAHSİLAT',money(s.actualCollected)],['TOPLAM HEDEF',money(totalTarget)],['TEBERRU + TAHSİLAT',money(totalActual)],['GENEL GERÇEKLEŞME',pdfPercent(totalTarget?totalActual/totalTarget:0)]],4),
+      pdfTable(['Referans','Dönem','Teberru Hedefi','Teberru','Teberru %','Tahsilat Hedefi','Tahsilat','Teberru + Tahsilat','Tahsilat %','Kalan Tahsilat','Hedef Durumu'],rows,[2,3,4,5,6,7,8,9],'Hedef bulunamadı.',total),
+      {text:'Şüpheli alacaklar hedef gerçekleşmelerine dahil edilmemiştir.',fontSize:7,color:'#657180',margin:[0,6,0,0]}
+    ]);
+    toast('Teberru ve tahsilat hedef raporu indirildi.');
+  }catch(e){toast(e.message,true)}finally{setBusy(false)}
+}
+async function downloadPersonnelPdf(){
+  setBusy(true);
+  try{
+    const personnel=$('#fPdfPersonnel').value;
+    const pledgeIds=(state.filteredPledgeRecords||[]).filter(x=>normalizeSearch((normalizeSearch(x.donationType)==='personel'?x.reference:x.personnel)||'')===normalizeSearch(personnel)).map(x=>x.id);
+    const r=await server('generatePersonnelPledgePdf',state.token,personnel,pledgeIds);
+    const summary=r.summary||{};
+    const pledgeRows=(r.pledges||[]).map(x=>[x.year,x.referenceType,x.account,x.payer,x.reference,money(x.amount),money(x.paid),money(x.remaining),x.status]);
+    const collectionRows=(r.collections||[]).map(x=>[date(x.date),x.account,x.referenceType,x.reference,x.payer,money(x.amount),x.method,x.cashAccount]);
+    await downloadPdfDocument('personel-raporu-'+pdfFileName(r.personnel)+'.pdf',[
+      {text:'Personel Bazlı Taahhüt ve Tahsilat Raporu',style:'title'},
+      {text:'Personel: '+(r.personnel||'')+'  ·  Rapor tarihi: '+(r.generatedAt||pdfNow()),style:'meta'},
+      ...pdfCards([['AKTİF TAAHHÜT',money(summary.activeTotal)],['AKTİF TAHSİLAT',money(summary.activePaid)],['AKTİF KALAN',money(summary.activeRemaining)],['ŞÜPHELİ ALACAK',money(summary.doubtfulRemaining)],['KAYIT / HAREKET',(Number(summary.pledgeCount)||0)+' / '+(Number(summary.collectionCount)||0)]],5),
+      {text:'Taahhütler',style:'h2'},
+      pdfTable(['Sene','Referans Nevi','Hesap','Ödeyen','Referans','Taahhüt','Ödenen','Kalan','Durum'],pledgeRows,[5,6,7],'Taahhüt bulunamadı.',null,[2,3]),
+      {text:'Tahsilat hareketleri',style:'h2'},
+      pdfTable(['Tarih','Hesap','Referans Nevi','Referans','Ödeyen','Tutar','Yöntem','Kasa / Banka'],collectionRows,[5],'Tahsilat hareketi yok.',null,[1,4])
+    ]);
+    $('#modal').close();
+    toast('Personel raporu PDF olarak indirildi.');
+  }catch(e){toast(e.message,true)}finally{setBusy(false)}
+}
 function downloadBase64File(r){const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));const blob=new Blob([bytes],{type:r.mimeType});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=r.fileName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500)}
 function renderCash(){
   heading('Kasa / Banka','Gelirler, personel ve öğretmen ödemeleri, cari ödemeler ve fiş giderlerinin net bakiyesi');
@@ -1152,22 +1226,6 @@ function personnelPdfModal(){
   if(!names.length){toast('Mevcut filtrelerde Referans Nevi PERSONEL olan taahhüt bulunamadı.',true);return;}
   const note=`<div class="wide upload-note"><strong>PDF mevcut taahhüt filtresine göre hazırlanır.</strong><span>${records.length} filtrelenmiş kayıt içinden seçilen personelin taahhüt ve tahsilatları alınacaktır.</span></div>`;
   showModal('Personel bazlı PDF raporu',formHtml(selectField('Personel','fPdfPersonnel',names,true)+note,'downloadPersonnelPdf()'));
-}
-async function downloadPersonnelPdf(){
-  const w=window.open('','_blank','width=1200,height=850');
-  if(!w){toast('PDF penceresi açılamadı. Tarayıcı açılır pencere iznini kontrol edin.',true);return}
-  w.document.write('<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Rapor hazırlanıyor</title></head><body style="font-family:Arial,sans-serif;padding:32px">Rapor hazırlanıyor…</body></html>');w.document.close();
-  setBusy(true);
-  try{
-    const personnel=$('#fPdfPersonnel').value;
-    const pledgeIds=(state.filteredPledgeRecords||[]).filter(x=>normalizeSearch((normalizeSearch(x.donationType)==='personel'?x.reference:x.personnel)||'')===normalizeSearch(personnel)).map(x=>x.id);
-    const r=await server('generatePersonnelPledgePdf',state.token,personnel,pledgeIds);
-    const summary=r.summary||{};
-    const pledgeRows=(r.pledges||[]).map(x=>`<tr><td>${esc(x.year)}</td><td>${esc(x.referenceType)}</td><td>${esc(x.account)}</td><td>${esc(x.payer)}</td><td>${esc(x.reference)}</td><td class="money">${money(x.amount)}</td><td class="money">${money(x.paid)}</td><td class="money">${money(x.remaining)}</td><td>${esc(x.status)}</td></tr>`).join('');
-    const collectionRows=(r.collections||[]).map(x=>`<tr><td>${date(x.date)}</td><td>${esc(x.account)}</td><td>${esc(x.referenceType)}</td><td>${esc(x.reference)}</td><td>${esc(x.payer)}</td><td class="money">${money(x.amount)}</td><td>${esc(x.method)}</td><td>${esc(x.cashAccount)}</td></tr>`).join('');
-    const html=`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>${esc(r.personnel)} · Personel Raporu</title><style>@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#102a43;margin:0}h1{font-family:Georgia,serif;margin:0 0 4px;font-size:22px}.meta{color:#687889;font-size:11px;margin:0 0 14px}.summary{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:0 0 18px}.summary div{border:1px solid #dce4ea;border-radius:8px;padding:9px}.summary span{display:block;color:#687889;font-size:9px}.summary strong{display:block;margin-top:4px;font-size:13px}h2{font-family:Georgia,serif;font-size:16px;margin:18px 0 8px}.table-wrap{border:1px solid #dce4ea;border-radius:7px;overflow:hidden}.data-table{width:100%;border-collapse:collapse}.data-table th{background:#163a5f;color:#fff;padding:6px;font-size:8px;text-align:left}.data-table td{padding:6px;border-bottom:1px solid #e3e8ec;font-size:8px;vertical-align:top}.data-table tr:last-child td{border-bottom:0}.money{text-align:right}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><h1>Personel Bazlı Taahhüt ve Tahsilat Raporu</h1><p class="meta">Personel: <strong>${esc(r.personnel)}</strong> · Rapor tarihi: ${esc(r.generatedAt)}</p><div class="summary"><div><span>Aktif taahhüt</span><strong>${money(summary.activeTotal)}</strong></div><div><span>Aktif tahsilat</span><strong>${money(summary.activePaid)}</strong></div><div><span>Aktif kalan</span><strong>${money(summary.activeRemaining)}</strong></div><div><span>Şüpheli alacak</span><strong>${money(summary.doubtfulRemaining)}</strong></div><div><span>Kayıt / hareket</span><strong>${Number(summary.pledgeCount)||0} / ${Number(summary.collectionCount)||0}</strong></div></div><h2>Taahhütler</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Sene</th><th>Referans Nevi</th><th>Hesap</th><th>Ödeyen</th><th>Referans</th><th>Taahhüt</th><th>Ödenen</th><th>Kalan</th><th>Durum</th></tr></thead><tbody>${pledgeRows||'<tr><td colspan="9">Taahhüt bulunamadı.</td></tr>'}</tbody></table></div><h2>Tahsilat hareketleri</h2><div class="table-wrap"><table class="data-table"><thead><tr><th>Tarih</th><th>Hesap</th><th>Referans Nevi</th><th>Referans</th><th>Ödeyen</th><th>Tutar</th><th>Yöntem</th><th>Kasa / Banka</th></tr></thead><tbody>${collectionRows||'<tr><td colspan="8">Tahsilat hareketi yok.</td></tr>'}</tbody></table></div></body></html>`;
-    w.document.open();w.document.write(html);w.document.close();w.focus();$('#modal').close();toast('Personel raporu hazırlandı. Yazdır penceresinden PDF olarak kaydedebilirsiniz.');setTimeout(()=>w.print(),300);
-  }catch(e){w.close();toast(e.message,true)}finally{setBusy(false)}
 }
 function normalizeUploadHeader(value){return String(value||'').trim().toUpperCase().replace(/İ/g,'I').replace(/Ş/g,'S').replace(/Ğ/g,'G').replace(/Ü/g,'U').replace(/Ö/g,'O').replace(/Ç/g,'C').replace(/\s+/g,' ')}
 function detectDelimiter(text){
