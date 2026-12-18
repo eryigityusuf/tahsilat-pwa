@@ -20,7 +20,7 @@ assert.match(client, /dashboardPledgeDimensionValue/, 'Taahhüt toplamları faal
 assert.match(client, /Teberruyu.*düzelt/, 'Doğrudan teberru detayında düzeltme düğmesi bulunmalı.');
 assert.match(client, /Taahhüdü düzelt/, 'Bağlı tahsilatta taahhüt düzeltme düğmesi bulunmalı.');
 assert.match(client, /inputField\('Faaliyet','fActivity'.*GENEL TEBERRU.*readonly/, 'Teberru faaliyeti Genel Teberru olarak sabit olmalı.');
-assert.match(client, /selectField\('Alt Faaliyet','fType',donationSubActivityOptions\(\)\)/, 'Alt faaliyet mevcut türlerin birleştirilmiş listesinden seçilmeli.');
+assert.match(client, /selectField\('Alt Faaliyet','fType',donationSubActivityOptions\('GENEL BAĞIŞ'\)\)/, 'Alt faaliyet mevcut türlerin birleştirilmiş listesinden seçilmeli; yeni teberruda GENEL BAĞIŞ hazır seçili gelmeli.');
 assert.match(client, /canonicalDonationSubActivity/, 'Genel Teberru alt faaliyet adı Genel Bağış olarak birleştirilmeli.');
 assert.match(server, /collectionIds:\[\]/, 'Sunucu analiz kalemlerine hareket kimliklerini eklemeli.');
 assert.match(server, /return 'GENEL TEBERRU'/, 'Eski doğrudan teberrular ana faaliyette Genel Teberru olmalı.');
