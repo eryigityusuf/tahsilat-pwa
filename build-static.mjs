@@ -5,7 +5,7 @@ const root = new URL('.', import.meta.url);
 const target = new URL('./github-pages-pwa-hazir/', root);
 
 const [indexTemplate, stylesTemplate, scriptsTemplate] = await Promise.all([
-  readFile(fileURLToPath(new URL('../outputs/drive-tahsilat-web/kodlar/Index.html', root)), 'utf8'),
+  readFile(fileURLToPath(new URL('./Index.html', root)), 'utf8'),
   readFile(new URL('./Styles.html', root), 'utf8'),
   readFile(new URL('./Scripts.html', root), 'utf8'),
 ]);
