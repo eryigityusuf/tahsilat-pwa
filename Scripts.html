@@ -3,7 +3,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='126';
+const PWA_BUILD='127';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const GOLD_ACCOUNT_TYPES=['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN'];
 const TRACKED_ASSET_ACCOUNT_TYPES=['DÖVİZ','ALTIN'];
@@ -418,8 +418,8 @@ function ramadanEntryClear(){if(!confirm('Girilen satırlar temizlensin mi?'))re
 function renderRamadanDonationEntry(){
   heading('Ramazan-ı Şerif teberru ekle','Referansı bir kez seçin, bağışçı ve tutarları satır satır yazın');
   const e=ramadanEntryState();
-  const subOptions=donationSubActivityOptions(e.subActivity);
-  if(!e.subActivity){const ram=subOptions.find(x=>/ramazan/i.test(normalizeSearch(x)));e.subActivity=ram||subOptions[0]||''}
+  if(!e.subActivity)e.subActivity='RAMAZAN-I ŞERİF';
+  const subOptions=[...new Set(['RAMAZAN-I ŞERİF',...donationSubActivityOptions(e.subActivity)])];
   const accounts=collectionAccountOptions(false);
   if(!e.accountId&&accounts.length)e.accountId=accounts[0].value;
   const methods=state.data.methods||[];
@@ -1513,7 +1513,7 @@ function quickDonationModal(){
   const referenceField=approver?suggestField('Referans','fReference',refs):operationReferenceField();
   const accounts=collectionAccountOptions();
   const refNevField=selectField('Referans Nevi','fRefNev',[''].concat(PLEDGE_REFERENCE_TYPES));
-  const fields=inputField('Faaliyet','fActivity','text',false,'value="GENEL TEBERRU" readonly')+selectField('Alt Faaliyet','fType',donationSubActivityOptions())+inputField('Bağışçı / Hesap adı','fName','text',false,'required')+inputField('Ödeyen','fPayer')+referenceField+refNevField+suggestField('Takip Eden','fGroup',[])+selectValueField('Gelirin gireceği kasa / banka','fAccount',accounts)+inputField('TL karşılığı','fAmount','number',false,'min="0.01" step="0.01" required oninput="updateCollectionExchangeRate()"')+collectionFxFields()+collectionCheckFields()+inputField('Tarih','fDate','date',false,`value="${new Date().toISOString().slice(0,10)}" required`)+selectField('Ödeme yöntemi','fMethod',state.data.methods)+inputField('Açıklama','fNote','text',true);
+  const fields=inputField('Faaliyet','fActivity','text',false,'value="GENEL TEBERRU" readonly')+selectField('Alt Faaliyet','fType',donationSubActivityOptions('GENEL BAĞIŞ'))+inputField('Bağışçı / Hesap adı','fName','text',false,'required')+inputField('Ödeyen','fPayer')+referenceField+refNevField+suggestField('Takip Eden','fGroup',[])+selectValueField('Gelirin gireceği kasa / banka','fAccount',accounts)+inputField('TL karşılığı','fAmount','number',false,'min="0.01" step="0.01" required oninput="updateCollectionExchangeRate()"')+collectionFxFields()+collectionCheckFields()+inputField('Tarih','fDate','date',false,`value="${new Date().toISOString().slice(0,10)}" required`)+selectField('Ödeme yöntemi','fMethod',state.data.methods)+inputField('Açıklama','fNote','text',true);
   showModal('Teberru ekle',formHtml(fields,'submitQuickDonation()'));bindCollectionFxFields();bindDonationSuggestions();
 }
 function canonicalDonationSubActivity(value){const text=String(value||'').trim();const key=normalizeSearch(text);return key==='genel teberru'||key==='genel bagis'?'GENEL BAĞIŞ':text}
