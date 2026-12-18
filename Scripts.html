@@ -3,7 +3,7 @@ const state={token:'',data:null,view:'dashboard',pages:{},pageSizes:{collections
 const PAGE_SIZE=100;
 const PWA_ENTRY_URL='https://eryigityusuf.github.io/tahsilat-pwa/github-pages-pwa-hazir/';
 const PWA_PARENT_ORIGIN='https://eryigityusuf.github.io';
-const PWA_BUILD='129';
+const PWA_BUILD='130';
 const PLEDGE_REFERENCE_TYPES=['PERSONEL','İHVAN','AHAVAT'];
 const GOLD_ACCOUNT_TYPES=['GRAM ALTIN (24 AYAR)','GRAM ALTIN (22 AYAR)','ÇEYREK ALTIN','YARIM ALTIN','TAM ALTIN','CUMHURİYET ALTINI','ATA ALTIN','REŞAT ALTIN','HAMİT ALTIN'];
 const TRACKED_ASSET_ACCOUNT_TYPES=['DÖVİZ','ALTIN'];
@@ -533,13 +533,45 @@ function ramadanEditorPeople(group){
   (data.rows||[]).forEach(r=>{if(r.group===group)map.set(normalizeSearch(r.reference),r.reference)});
   Object.values(e.rows).forEach(r=>{if(r.group===group)map.set(normalizeSearch(r.reference),r.reference)});
   (e.added[group]||[]).forEach(n=>map.set(normalizeSearch(n),n));
+  const assigned=new Map(((data.groupAssignments)||[]).map(x=>[normalizeSearch(x.reference),x.group]));
+  Object.values(e.rows).forEach(r=>{if(r.group&&r.existing)assigned.set(normalizeSearch(r.reference),r.group)});
+  [...map.keys()].forEach(k=>{if(assigned.has(k)&&assigned.get(k)!==group)map.delete(k)});
+  ((data.groupAssignments)||[]).forEach(x=>{if(x.group===group)map.set(normalizeSearch(x.reference),x.reference)});
+  ramadanHiddenNames(group).forEach(n=>map.delete(normalizeSearch(n)));
   return [...map.values()].sort((a,b)=>a.localeCompare(b,'tr'));
+}
+function ramadanHiddenNames(group){return ((state.ramadanData&&state.ramadanData.hiddenReferences)||[]).map(x=>x.reference)}
+async function ramadanEditorMove(name,target){
+  const e=state.ramadanTargetEditor;if(!e||e.saving||!target||target===e.group)return;
+  e.saving=true;renderRamadanModule();
+  try{const r=e.rows[normalizeSearch(name)];
+    const item=r&&r.dirty&&(String(r.target||'').trim()||Object.values(r.items||{}).some(v=>String(v||'').trim()))?(()=>{const breakdown={};ramadanItemColumns().forEach(c=>{const v=String(r.items[c]||'').trim();if(v)breakdown[c]=flexibleClientNumber(v)});return {reference:name,referenceType:target,target:String(r.target||'').trim()?flexibleClientNumber(r.target):'',breakdown}})():{reference:name,referenceType:target,move:true};
+    await server('saveRamadanTargets',state.token,{start:state.ramadanRange.start,end:state.ramadanRange.end,items:[item]});
+    toast(`${name} → ${ramadanGroupTitle(target)} listesine taşındı.`);
+    if(e.added[e.group])e.added[e.group]=e.added[e.group].filter(n=>normalizeSearch(n)!==normalizeSearch(name));
+    const dirty=Object.values(e.rows).filter(x=>x.dirty&&normalizeSearch(x.reference)!==normalizeSearch(name));
+    state.ramadanData=await server('getRamadanModule',state.token,state.ramadanRange);
+    const keep={group:e.group,search:e.search,extra:e.extraColumns,added:e.added};openRamadanTargetEditor();Object.assign(state.ramadanTargetEditor,{group:keep.group,search:keep.search,extraColumns:keep.extra,added:keep.added});dirty.forEach(x=>{state.ramadanTargetEditor.rows[normalizeSearch(x.reference)]=x});renderRamadanModule();scheduleDataSync();
+  }catch(err){e.saving=false;toast(err.message,true);renderRamadanModule()}
+}
+async function ramadanEditorSetHidden(name,hide){
+  const e=state.ramadanTargetEditor;if(!e||e.saving)return;
+  const r=e.rows[normalizeSearch(name)];const hasTarget=r&&r.existing;
+  if(hide&&!confirm(`${name} listeden silinsin mi?${hasTarget?' Bu dönemdeki hedefi de silinir.':''}`))return;
+  e.saving=true;renderRamadanModule();
+  try{await server('saveRamadanTargets',state.token,{start:state.ramadanRange.start,end:state.ramadanRange.end,items:[hide?{reference:name,referenceType:e.group,hidden:true}:{reference:name,referenceType:e.group,target:'',breakdown:{}}]});
+    toast(`${name} listeden silindi.`);
+    if(hide&&e.added[e.group])e.added[e.group]=e.added[e.group].filter(n=>normalizeSearch(n)!==normalizeSearch(name));
+    const dirty=Object.values(e.rows).filter(x=>x.dirty&&normalizeSearch(x.reference)!==normalizeSearch(name));
+    state.ramadanData=await server('getRamadanModule',state.token,state.ramadanRange);
+    const keep={group:e.group,search:e.search,extra:e.extraColumns,added:e.added};openRamadanTargetEditor();Object.assign(state.ramadanTargetEditor,{group:keep.group,search:keep.search,extraColumns:keep.extra,added:keep.added});dirty.forEach(x=>{state.ramadanTargetEditor.rows[normalizeSearch(x.reference)]=x});renderRamadanModule();scheduleDataSync();
+  }catch(err){e.saving=false;toast(err.message,true);renderRamadanModule()}
 }
 function ramadanEditorRow(name){const e=state.ramadanTargetEditor,k=normalizeSearch(name);return e.rows[k]||(e.rows[k]={reference:name,group:e.group,target:'',items:{},existing:false})}
 function ramadanEditorInput(name,field,value){const r=ramadanEditorRow(name);r.group=state.ramadanTargetEditor.group;if(field==='target')r.target=value;else r.items[field]=value;r.dirty=true;ramadanEditorRowTotals(name)}
 function ramadanEditorSums(r){const cols=ramadanItemColumns();const sum=cols.reduce((s,c)=>s+flexibleClientNumber(r.items[c]||''),0);const icmal=String(r.target||'').trim()?flexibleClientNumber(r.target):sum;return {sum,icmal,rest:icmal-sum}}
 function ramadanEditorRowTotals(name){const tr=document.querySelector(`tr[data-ref-key="${CSS.escape(normalizeSearch(name))}"]`);if(!tr)return;const s=ramadanEditorSums(ramadanEditorRow(name));tr.querySelector('.rte-sum').textContent=money(s.sum);const rest=tr.querySelector('.rte-rest');rest.textContent=money(s.rest);rest.classList.toggle('negative',s.rest<-0.004);ramadanEditorFooter()}
-function ramadanEditorFooter(){const e=state.ramadanTargetEditor;const people=ramadanEditorPeople(e.group);let icmal=0,sum=0;const cols={};ramadanItemColumns().forEach(c=>cols[c]=0);people.forEach(n=>{const r=e.rows[normalizeSearch(n)];if(!r)return;const s=ramadanEditorSums(r);icmal+=s.icmal;sum+=s.sum;Object.keys(cols).forEach(c=>cols[c]+=flexibleClientNumber(r.items[c]||''))});const tf=document.getElementById('rteFoot');if(tf)tf.innerHTML=`<td><strong>${esc(ramadanGroupTitle(e.group))} toplamı</strong></td><td class="money"><strong>${money(icmal)}</strong></td>${Object.values(cols).map(v=>`<td class="money">${money(v)}</td>`).join('')}<td class="money"><strong>${money(sum)}</strong></td><td class="money">${money(icmal-sum)}</td>`}
+function ramadanEditorFooter(){const e=state.ramadanTargetEditor;const people=ramadanEditorPeople(e.group);let icmal=0,sum=0;const cols={};ramadanItemColumns().forEach(c=>cols[c]=0);people.forEach(n=>{const r=e.rows[normalizeSearch(n)];if(!r)return;const s=ramadanEditorSums(r);icmal+=s.icmal;sum+=s.sum;Object.keys(cols).forEach(c=>cols[c]+=flexibleClientNumber(r.items[c]||''))});const tf=document.getElementById('rteFoot');if(tf)tf.innerHTML=`<td><strong>${esc(ramadanGroupTitle(e.group))} toplamı</strong></td><td class="money"><strong>${money(icmal)}</strong></td>${Object.values(cols).map(v=>`<td class="money">${money(v)}</td>`).join('')}<td class="money"><strong>${money(sum)}</strong></td><td class="money">${money(icmal-sum)}</td><td></td>`}
 function ramadanGroupTitle(g){return (RAMADAN_GROUPS.find(x=>x[0]===g)||[g,g])[1]}
 function setRamadanEditorGroup(g){state.ramadanTargetEditor.group=g;renderRamadanModule()}
 function ramadanEditorSearch(v){state.ramadanTargetEditor.search=v;const q=normalizeSearch(v);document.querySelectorAll('.rte-table tbody tr').forEach(tr=>tr.classList.toggle('hidden',q&&!tr.dataset.refKey.includes(q)))}
@@ -551,8 +583,8 @@ function renderRamadanTargetEditor(){
   heading('Ramazan-ı Şerif hedef tanımlama',`${date(data.start)} – ${date(data.end)} dönemi · icmal hedefi verin, isterseniz kalemlere bölün`);
   const tabs=`<div class="tabs">${RAMADAN_GROUPS.map(([g,l])=>`<button class="tab ${e.group===g?'active':''}" type="button" onclick="setRamadanEditorGroup('${g}')">${l} (${ramadanEditorPeople(g).length})</button>`).join('')}</div>`;
   const num=(name,field,value)=>`<input class="rte-input" inputmode="decimal" value="${esc(value||'')}" placeholder="0" oninput="ramadanEditorInput(decodeURIComponent('${encodeURIComponent(name)}'),decodeURIComponent('${encodeURIComponent(field)}'),this.value)">`;
-  const body=people.map(name=>{const r=e.rows[normalizeSearch(name)]||{target:'',items:{}};const s=ramadanEditorSums(r);return `<tr data-ref-key="${esc(normalizeSearch(name))}"><td class="rte-name">${esc(name)}</td><td class="rte-icmal">${num(name,'target',r.target)}</td>${cols.map(c=>`<td>${num(name,c,r.items[c])}</td>`).join('')}<td class="money rte-sum">${money(s.sum)}</td><td class="money rte-rest ${s.rest<-0.004?'negative':''}">${money(s.rest)}</td></tr>`}).join('')||`<tr><td colspan="${cols.length+4}" class="empty">Bu grupta kişi yok. “+ Kişi ekle” ile ekleyebilirsiniz.</td></tr>`;
-  const table=`<div class="table-wrap rte-wrap"><table class="data-table rte-table"><thead><tr><th>Referans</th><th>İcmal hedef</th>${cols.map(c=>`<th>${esc(ramadanItemTitle(c))}</th>`).join('')}<th>Kalem toplamı</th><th>Dağıtılmamış</th></tr></thead><tbody>${body}</tbody><tfoot><tr id="rteFoot"></tr></tfoot></table></div>`;
+  const body=people.map(name=>{const r=e.rows[normalizeSearch(name)]||{target:'',items:{}};const s=ramadanEditorSums(r);return `<tr data-ref-key="${esc(normalizeSearch(name))}"><td class="rte-name">${esc(name)}</td><td class="rte-icmal">${num(name,'target',r.target)}</td>${cols.map(c=>`<td>${num(name,c,r.items[c])}</td>`).join('')}<td class="money rte-sum">${money(s.sum)}</td><td class="money rte-rest ${s.rest<-0.004?'negative':''}">${money(s.rest)}</td><td class="rte-del"><div class="rte-row-actions"><select class="rte-move" title="Başka listeye taşı" onchange="ramadanEditorMove(decodeURIComponent('${encodeURIComponent(name)}'),this.value)" ${e.saving?'disabled':''}><option value="">Taşı…</option>${RAMADAN_GROUPS.filter(([g])=>g!==e.group).map(([g,l])=>`<option value="${g}">${l}</option>`).join('')}</select><button class="btn tiny danger" type="button" title="Listeden sil" onclick="ramadanEditorSetHidden(decodeURIComponent('${encodeURIComponent(name)}'),true)" ${e.saving?'disabled':''}>×</button></div></td></tr>`}).join('')||`<tr><td colspan="${cols.length+5}" class="empty">Bu grupta kişi yok. “+ Kişi ekle” ile ekleyebilirsiniz.</td></tr>`;
+  const table=`<div class="table-wrap rte-wrap"><table class="data-table rte-table"><thead><tr><th>Referans</th><th>İcmal hedef</th>${cols.map(c=>`<th>${esc(ramadanItemTitle(c))}</th>`).join('')}<th>Kalem toplamı</th><th>Dağıtılmamış</th><th></th></tr></thead><tbody>${body}</tbody><tfoot><tr id="rteFoot"></tr></tfoot></table></div>`;
   const tools=`<div class="rte-tools"><label class="rte-search">Ara<input type="search" value="${esc(e.search)}" placeholder="Ad soyad" oninput="ramadanEditorSearch(this.value)"></label><div class="actions"><button class="btn ghost-dark" type="button" onclick="ramadanEditorAddPerson()">+ Kişi ekle</button><button class="btn ghost-dark" type="button" onclick="ramadanEditorAddColumn()">+ Kalem ekle</button><button class="btn secondary" type="button" onclick="closeRamadanTargetEditor()">Rapora dön</button><button class="btn primary" type="button" onclick="saveRamadanTargetEditor()" ${e.saving?'disabled':''}>${e.saving?'Kaydediliyor…':esc(ramadanGroupTitle(e.group))+' hedeflerini kaydet'}</button></div></div>`;
   const note=`<div class="upload-note"><strong>Nasıl hesaplanır?</strong><span>İcmal boş bırakılırsa kalemlerin toplamı icmal olur. Kalem toplamı icmali aşamaz. Gerçekleşmede yeni Ramazan taahhütleri <b>Taahhüt</b>, alt faaliyeti kalem adıyla aynı olan teberrular o kaleme (İftar, Sahur, Zarf, Kumbara…), kalan teberrular <b>Teberru</b> kalemine sayılır. İcmali 0 yapılan kişinin hedefi silinir.</span></div>`;
   $('#content').innerHTML=`<div class="ramadan-shell">${collectionIncomeTabs()}${panel(ramadanGroupTitle(e.group)+' hedefleri',tabs+tools+table+note)}</div>`;
