@@ -1,33 +1,12 @@
-const CACHE='tahsilat-shell-v74';
-const SHELL=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
-
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
-  self.skipWaiting();
-});
+// Bu adres artık yalnızca yönlendirme sayfası gösteriyor. Eski Namaz Yoklama
+// önbelleğini temizler ve kendini kaldırır; böylece eski sayfa takılı kalmaz.
+self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('tahsilat-shell-')).map(k => caches.delete(k)));
+    await self.registration.unregister();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    clients.forEach(c => c.navigate(c.url));
+  })());
 });
-
-self.addEventListener('fetch', event => {
-  const req = event.request;
-  const url = new URL(req.url);
-
-  if (url.origin === self.location.origin) {
-    event.respondWith(
-      caches.match(req).then(cached =>
-        cached || fetch(req).then(resp => {
-          const copy = resp.clone();
-          caches.open(CACHE).then(cache => cache.put(req, copy));
-          return resp;
-        })
-      )
-    );
-  }
-});
-

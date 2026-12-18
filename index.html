@@ -3,113 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Namaz Yoklama">
-  <title>Namaz Yoklama</title>
+  <meta name="theme-color" content="#163A5F">
+  <title>Uygulamalar</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png" sizes="192x192">
-  <link rel="apple-touch-icon" href="./icon-192.png">
   <style>
-    :root { color-scheme: light; }
-    * { box-sizing:border-box; }
-    html,body { margin:0; height:100%; background:#f5f7f7; font-family:Arial,Helvetica,sans-serif; }
-    body { overflow:hidden; }
-    #app { position:fixed; inset:0; display:flex; flex-direction:column; }
-    #bar {
-      min-height:48px; padding:env(safe-area-inset-top) 12px 0;
-      display:flex; align-items:center; gap:8px;
-      background:#0f766e; color:white; box-shadow:0 1px 5px rgba(0,0,0,.18);
-      z-index:3;
-    }
-    #title { font-weight:700; flex:1; }
-    #status { font-size:12px; opacity:.92; }
-    #reload {
-      border:0; background:rgba(255,255,255,.16); color:white; border-radius:8px;
-      padding:7px 10px; cursor:pointer;
-    }
-    #frame { border:0; width:100%; flex:1; background:white; }
-    #offline {
-      display:none; position:fixed; inset:48px 0 0 0; place-items:center;
-      padding:24px; background:#f5f7f7; z-index:4;
-    }
-    .card {
-      width:min(420px, 92vw); padding:28px; border-radius:18px; background:white;
-      box-shadow:0 8px 32px rgba(0,0,0,.10); text-align:center;
-    }
-    .card h2 { margin:0 0 10px; color:#0f766e; }
-    .card p { margin:0 0 18px; line-height:1.5; color:#46505a; }
-    .card button {
-      border:0; background:#0f766e; color:white; border-radius:10px;
-      padding:11px 18px; font-weight:700; cursor:pointer;
-    }
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;font-family:Arial,Helvetica,sans-serif;background:linear-gradient(135deg,#102f4d,#1e5f96);color:#102a43}
+    .card{width:min(440px,100%);background:#fff;border-radius:20px;padding:28px;box-shadow:0 24px 70px rgba(0,0,0,.25)}
+    h1{margin:0 0 6px;font-size:1.4rem;color:#163a5f}
+    p{margin:0 0 20px;color:#5b6b7b;line-height:1.5;font-size:.95rem}
+    a.app{display:block;text-decoration:none;border:1px solid #dce4ea;border-radius:14px;padding:16px 18px;margin-bottom:12px;color:#102a43}
+    a.app:hover{border-color:#2e75b6;background:#f5f9fc}
+    a.app strong{display:block;font-size:1.05rem;color:#163a5f}
+    a.app span{display:block;margin-top:4px;font-size:.85rem;color:#5b6b7b}
+    .note{margin-top:16px;font-size:.8rem;color:#7a8896;line-height:1.5}
   </style>
 </head>
 <body>
-  <div id="app">
-    <div id="bar">
-      <div id="title">Namaz Yoklama</div>
-      <div id="status">Bağlanıyor…</div>
-      <button id="reload" type="button">Yenile</button>
-    </div>
-
-    <iframe id="frame"
-      src="https://script.google.com/macros/s/AKfycby5_wXsLHny2VXss3kvzQi4NnKpRM-qEjPIhDOTPyXzJwRealYgl0-qHcEm0qS_2WBS/exec"
-      allow="clipboard-read; clipboard-write"
-      referrerpolicy="strict-origin-when-cross-origin"
-      title="Namaz Yoklama">
-    </iframe>
-  </div>
-
-  <div id="offline">
-    <div class="card">
-      <h2>İnternet bağlantısı yok</h2>
-      <p>Namaz Yoklama uygulamasına erişmek için internet bağlantısı gereklidir.</p>
-      <button type="button" onclick="location.reload()">Tekrar Dene</button>
-    </div>
-  </div>
-
+  <main class="card">
+    <h1>Uygulamayı seçin</h1>
+    <p>Bu adresteki uygulamalar ayrı adreslere taşındı.</p>
+    <a class="app" href="./github-pages-pwa-hazir/"><strong>Tahsilat Yönetimi</strong><span>Bağış taahhütleri, tahsilatlar ve ödemeler</span></a>
+    <a class="app" href="https://eryigityusuf.github.io/namaz-yoklama/"><strong>Namaz Yoklama</strong><span>Yeni adres: eryigityusuf.github.io/namaz-yoklama</span></a>
+    <div class="note">Namaz Yoklama'yı telefonunuza eski adresten yüklediyseniz: eski simgeyi silin, yeni adresi açın ve “Ana ekrana ekle” ile tekrar yükleyin.</div>
+  </main>
   <script>
-    const frame = document.getElementById('frame');
-    const statusEl = document.getElementById('status');
-    const offline = document.getElementById('offline');
-    const reload = document.getElementById('reload');
-
-    function updateNetwork() {
-      if (navigator.onLine) {
-        offline.style.display = 'none';
-        statusEl.textContent = 'Çevrimiçi';
-      } else {
-        offline.style.display = 'grid';
-        statusEl.textContent = 'Çevrimdışı';
-      }
-    }
-
-    window.addEventListener('online', () => {
-      updateNetwork();
-      frame.src = 'https://script.google.com/macros/s/AKfycby5_wXsLHny2VXss3kvzQi4NnKpRM-qEjPIhDOTPyXzJwRealYgl0-qHcEm0qS_2WBS/exec';
-    });
-
-    window.addEventListener('offline', updateNetwork);
-
-    frame.addEventListener('load', () => {
-      if (navigator.onLine) statusEl.textContent = 'Hazır';
-    });
-
-    reload.addEventListener('click', () => {
-      if (navigator.onLine) frame.src = 'https://script.google.com/macros/s/AKfycby5_wXsLHny2VXss3kvzQi4NnKpRM-qEjPIhDOTPyXzJwRealYgl0-qHcEm0qS_2WBS/exec';
-      else updateNetwork();
-    });
-
-    updateNetwork();
-
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   </script>
 </body>
 </html>
