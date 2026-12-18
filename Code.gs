@@ -2123,7 +2123,7 @@ function getRamadanModule(token, payload) {
   const session=requireSession_(token);payload=payload||{};
   const start=parseDate_(payload.start,'Başlangıç tarihi'),end=parseDate_(payload.end,'Bitiş tarihi');end.setHours(23,59,59,999);
   if(end<start) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
-  const approver=isApproverSession_(session),startIso=isoDate_(start),endIso=isoDate_(end);
+  const approver=isApproverSession_(session),startIso=isoDate_(start),endIso=isoDate_(parseDate_(payload.end,'Bitiş tarihi'));
   const doubtful={};
   dataRows_(APP.sheets.pledges).forEach(function(r){if(String(r[15]||'AKTİF').toUpperCase()==='ŞÜPHELİ')doubtful[String(r[0])]=true;});
   const pledges=dataRows_(APP.sheets.pledges).filter(function(r){
