@@ -58,6 +58,9 @@ create table if not exists public.tahsilat_import_rows (
 
 insert into public.tahsilat_meta(id) values (1) on conflict (id) do nothing;
 
+create index if not exists tahsilat_requests_created_at_idx on public.tahsilat_requests(created_at);
+create index if not exists tahsilat_backups_created_at_idx on public.tahsilat_backups(created_at);
+
 alter table public.tahsilat_meta enable row level security;
 alter table public.tahsilat_rows enable row level security;
 alter table public.tahsilat_cache enable row level security;
@@ -188,11 +191,17 @@ begin
       'truncate', coalesce(p_patch->'truncate', '{}'::jsonb),
       'props', coalesce(p_patch->'props', 'null'::jsonb)
     ));
+
+    -- Tekrar gönderilen yazma isteklerini tanımak için kayıt tutulur. Okuma
+    -- istekleri (kontroller, ekran yüklemeleri) saklanmaz; tekrar çalışmaları
+    -- zararsızdır ve veritabanını şişiriyordu.
+    insert into public.tahsilat_requests(id, fingerprint, owner, response)
+    values (p_id, p_fingerprint, p_owner, p_response);
+    delete from public.tahsilat_requests where created_at < now() - interval '2 days';
+    -- İşlem yedekleri 90 gün saklanır.
+    delete from public.tahsilat_backups where created_at < now() - interval '90 days';
   end if;
 
-  insert into public.tahsilat_requests(id, fingerprint, owner, response)
-  values (p_id, p_fingerprint, p_owner, p_response);
-  delete from public.tahsilat_requests where created_at < now() - interval '7 days';
   delete from public.tahsilat_cache where expires_at < now();
   return jsonb_build_object('committed', true, 'response', p_response);
 end;
