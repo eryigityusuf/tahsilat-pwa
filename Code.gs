@@ -38,7 +38,7 @@ const HEADERS = Object.freeze({
   types: ['Bağış Türü','Aktif'],
   pledges: ['Taahhüt ID','Yıl','Bağış Türü','Ad Soyad','Telefon','Ödeyen','Referans','Taahhüt Tutarı','Ödenen','Kalan','Durum','Taahhüt Tarihi','Oluşturan','Oluşturma Zamanı','Personel','Alacak Durumu','Kayıt Kaynağı','Faaliyet','Alt Faaliyet','Hesap Kodu','Grubu','Notlar'],
   collections: ['Tahsilat ID','Tarih','Taahhüt ID','Ad Soyad','Bağış Türü','Referans','Ödeyen','Tutar','Ödeme Yöntemi','Açıklama','Oluşturan','Oluşturma Zamanı','Hesap ID','Hesap Adı','Onay Durumu','Onaylayan','Onay Zamanı','Red Nedeni','Makbuz No','Grubu','Faaliyet','Telefon','Döviz Cinsi','Döviz Tutarı','Döviz Kuru','Referans Nevi','Çek No','Çek Vade Tarihi','Keşideci','Çek Bankası'],
-  referenceTargets: ['Hedef ID','Başlangıç','Bitiş','Referans','Teberru Hedefi','Tahsilat Hedefi','Aktif','Açıklama','Oluşturma Zamanı','Hedef Türü'],
+  referenceTargets: ['Hedef ID','Başlangıç','Bitiş','Referans','Teberru Hedefi','Tahsilat Hedefi','Aktif','Açıklama','Oluşturma Zamanı','Hedef Türü','Kalem Hedefleri','Referans Nevi'],
   cashAccounts: ['Hesap ID','Hesap Adı','Hesap Türü','Açılış Bakiyesi','Aktif','Açıklama','Oluşturma Zamanı','Para Birimi','Açılış Döviz','Açılış Kuru'],
   accountTransfers: ['Transfer ID','Tarih','Kaynak Hesap ID','Kaynak Hesap Adı','Hedef Hesap ID','Hedef Hesap Adı','TL Tutar','Açıklama','Kaynak Döviz','Hedef Döviz','Kaynak Kur','Hedef Kur','Çek ID','Çek No','Çek Vade Tarihi','Keşideci','Çek Bankası','Oluşturan','Oluşturma Zamanı'],
   loans: ['Borç ID','Alım Tarihi','Borç Veren','Alınan Tutar','Geri Ödenen','Kalan Borç','Durum','Hesap ID','Hesap Adı','Açıklama','Oluşturma Zamanı'],
@@ -2141,22 +2141,48 @@ function getRamadanModule(token, payload) {
     return referenceTargetType_(r[9])==='RAMAZAN'&&r[6]===true&&isoDate_(r[1])===startIso&&isoDate_(r[2])===endIso&&(approver||sessionHasReference_(session,r[3]));
   });
   const map={};
-  function item_(reference){const name=personName_(reference)||'REFERANSSIZ',key=referenceKey_(name)||'referanssiz';return map[key]||(map[key]={reference:name,referenceTypes:{},newPledge:0,pledgeCollections:0,donations:0,target:0});}
+  function item_(reference){const name=personName_(reference)||'REFERANSSIZ',key=referenceKey_(name)||'referanssiz';return map[key]||(map[key]={reference:name,referenceTypes:{},newPledge:0,pledgeCollections:0,donations:0,target:0,group:'',itemTargets:{},itemActuals:{}});}
   function type_(item,value){const name=cleanText_(value,80);if(name)item.referenceTypes[normalizeHeader_(name)]=name;}
-  pledges.forEach(function(r){const x=item_(r[6]);x.newPledge+=Number(r[7])||0;type_(x,r[2]);});
+  // Kalem sütunları: varsayılan altı kalem + dönem hedeflerinde tanımlanmış ek kalemler.
+  const itemColumns=RAMADAN_TARGET_ITEMS_.slice();
+  targetRows.forEach(function(r){Object.keys(parseRamadanBreakdown_(r[10])).forEach(function(name){if(itemColumns.map(normalizeHeader_).indexOf(normalizeHeader_(name))<0)itemColumns.push(name);});});
+  const itemByKey={};itemColumns.forEach(function(name){itemByKey[normalizeHeader_(name)]=name;});
+  function addItem_(x,name,amount){x.itemActuals[name]=Math.round(((x.itemActuals[name]||0)+(Number(amount)||0))*100)/100;}
+  function donationItem_(r){const key=normalizeHeader_(canonicalSubActivity_(r[4]));const name=itemByKey[key];return name&&key!=='TAAHHUT'&&key!=='TEBERRU'?name:'TEBERRU';}
+  pledges.forEach(function(r){const x=item_(r[6]);x.newPledge+=Number(r[7])||0;type_(x,r[2]);addItem_(x,'TAAHHÜT',r[7]);});
   linked.forEach(function(x){const item=item_(x.pledge[6]);item.pledgeCollections+=Number(x.row[7])||0;type_(item,x.pledge[2]);});
-  donations.forEach(function(r){const x=item_(r[5]);x.donations+=Number(r[7])||0;type_(x,collectionReferenceType_(r));});
-  targetRows.forEach(function(r){item_(r[3]).target+=Number(r[5])||0;});
+  donations.forEach(function(r){const x=item_(r[5]);x.donations+=Number(r[7])||0;type_(x,collectionReferenceType_(r));addItem_(x,donationItem_(r),r[7]);});
+  targetRows.forEach(function(r){const x=item_(r[3]);x.target+=Number(r[5])||0;const group=ramadanGroupLabel_(r[11]);if(group)x.group=group;const b=parseRamadanBreakdown_(r[10]);Object.keys(b).forEach(function(name){const col=itemByKey[normalizeHeader_(name)]||name;x.itemTargets[col]=Math.round(((x.itemTargets[col]||0)+b[name])*100)/100;});});
   const today=isoDate_(new Date());
   const rows=Object.keys(map).map(function(key){
     const x=map[key],totalIncome=x.pledgeCollections+x.donations,rate=x.target?totalIncome/x.target:0;
     const reached=x.target>0&&totalIncome>=x.target;
     const status=reached?'Tamamlandı':(today<startIso?'Bekliyor':(today>endIso?'Hedef tamamlanmadı':(totalIncome||x.newPledge?'Devam ediyor':'Bekliyor')));
-    return {reference:x.reference,referenceType:Object.keys(x.referenceTypes).map(function(k){return x.referenceTypes[k];}).join(' / ')||'Belirtilmemiş',newPledge:x.newPledge,pledgeCollections:x.pledgeCollections,donations:x.donations,totalIncome:totalIncome,target:x.target,rate:rate,remaining:Math.max(0,x.target-totalIncome),status:status};
+    const group=x.group||Object.keys(x.referenceTypes).map(ramadanGroupLabel_).filter(Boolean)[0]||'';
+    const items=itemColumns.map(function(name){const t=x.itemTargets[name]||0,a=x.itemActuals[name]||0;return {name:name,target:t,actual:a,rate:t?a/t:0};});
+    return {group:group,items:items,itemTargetTotal:items.reduce(function(s,i){return s+i.target;},0),reference:x.reference,referenceType:Object.keys(x.referenceTypes).map(function(k){return x.referenceTypes[k];}).join(' / ')||'Belirtilmemiş',newPledge:x.newPledge,pledgeCollections:x.pledgeCollections,donations:x.donations,totalIncome:totalIncome,target:x.target,rate:rate,remaining:Math.max(0,x.target-totalIncome),status:status};
   }).sort(function(a,b){return b.totalIncome-a.totalIncome||a.reference.localeCompare(b.reference,'tr');});
   const summary=rows.reduce(function(s,x){s.newPledge+=x.newPledge;s.pledgeCollections+=x.pledgeCollections;s.donations+=x.donations;s.totalIncome+=x.totalIncome;s.target+=x.target;s.remaining+=x.remaining;return s;},{newPledge:0,pledgeCollections:0,donations:0,totalIncome:0,target:0,remaining:0});
   summary.rate=summary.target?summary.totalIncome/summary.target:0;summary.pledgeCount=pledges.length;summary.collectionCount=linked.length;summary.donationCount=donations.length;
-  return {start:startIso,end:endIso,rows:rows,summary:summary,referenceNames:uniqueReferenceNames_()};
+  // Hedef ekranı için kişi rehberi: kayıtlardaki Referans Nevi'ne göre PERSONEL / İHVAN / AHAVAT grupları.
+  const directory={};
+  function dir_(name,type){const label=personName_(name),group=ramadanGroupLabel_(type);if(!label||!group)return;if(!approver&&!sessionHasReference_(session,label))return;const k=referenceKey_(label);(directory[k]=directory[k]||{reference:label,groups:{}}).groups[group]=true;}
+  dataRows_(APP.sheets.pledges).forEach(function(r){dir_(r[6],r[2]);});
+  dataRows_(APP.sheets.collections).forEach(function(r){if(!String(r[2]||'').trim())dir_(r[5],collectionReferenceType_(r));});
+  targetRows.forEach(function(r){dir_(r[3],r[11]);});
+  const referenceDirectory=Object.keys(directory).map(function(k){return {reference:directory[k].reference,groups:Object.keys(directory[k].groups)};}).sort(function(a,b){return a.reference.localeCompare(b.reference,'tr');});
+  return {start:startIso,end:endIso,rows:rows,summary:summary,referenceNames:uniqueReferenceNames_(),itemColumns:itemColumns,referenceDirectory:referenceDirectory};
+}
+
+const RAMADAN_TARGET_ITEMS_=['İFTAR','SAHUR','TAAHHÜT','TEBERRU','ZARF','KUMBARA'];
+function ramadanItemLabel_(value){return cleanText_(value,60).replace(/\s+/g,' ').trim().toLocaleUpperCase('tr-TR');}
+function ramadanGroupLabel_(value){const key=normalizeHeader_(value);return key==='PERSONEL'?'PERSONEL':key==='IHVAN'?'İHVAN':key==='AHAVAT'?'AHAVAT':'';}
+function ramadanExistingGroup_(row){return row?ramadanGroupLabel_(row.values[11]):'';}
+function parseRamadanBreakdown_(value){
+  let source={};try{source=JSON.parse(String(value||'')||'{}')||{};}catch(e){source={};}
+  const out={};if(typeof source!=='object')return out;
+  Object.keys(source).forEach(function(name){const item=ramadanItemLabel_(name),n=Number(source[name]);if(item&&isFinite(n)&&n>=0)out[item]=Math.round(n*100)/100;});
+  return out;
 }
 
 function saveRamadanTargets(token,payload){
@@ -2170,9 +2196,25 @@ function saveRamadanTargets(token,payload){
   withLock_(function(){
     resetRequestCache_();
     const sheet=getDb_().getSheetByName(APP.sheets.referenceTargets),existing={};
+    ensureSheetHeaders_(sheet,HEADERS.referenceTargets);
     optionalDataRows_(APP.sheets.referenceTargets).forEach(function(r,index){if(referenceTargetType_(r[9])==='RAMAZAN'&&isoDate_(r[1])===startIso&&isoDate_(r[2])===endIso)existing[referenceKey_(r[3])]={row:index+2,values:r};});
     const normalized={},rowsToAdd=[],rowsToDelete=[];let created=0,updated=0,deleted=0;
-    source.forEach(function(entry){const reference=cleanText_(entry&&entry.reference,120),key=referenceKey_(reference);if(!reference||!key||normalized[key])return;normalized[key]=true;const target=nonNegativeNumber_(entry&&entry.target,'Ramazan hedefi'),current=existing[key];if(target<=0){if(current)rowsToDelete.push(current.row);return;}if(current){sheet.getRange(current.row,2,1,9).setValues([[start,end,personName_(reference),0,target,true,'Ramazan-ı Şerif hedefi',current.values[8]||new Date(),'RAMAZAN']]);updated++;}else{rowsToAdd.push([makeId_('RMZ'),start,end,personName_(reference),0,target,true,'Ramazan-ı Şerif hedefi',new Date(),'RAMAZAN']);created++;}});
+    source.forEach(function(entry){
+      const reference=cleanText_(entry&&entry.reference,120),key=referenceKey_(reference);if(!reference||!key||normalized[key])return;normalized[key]=true;
+      const label=personName_(reference);
+      const breakdown={};let sum=0;
+      if(entry&&entry.breakdown&&typeof entry.breakdown==='object'){Object.keys(entry.breakdown).slice(0,30).forEach(function(name){const item=ramadanItemLabel_(name);if(!item)return;const value=nonNegativeNumber_(entry.breakdown[name]===''||entry.breakdown[name]==null?0:entry.breakdown[name],label+' / '+item+' hedefi');breakdown[item]=value;sum+=value;});}
+      sum=Math.round(sum*100)/100;
+      const hasTotal=entry&&entry.target!==''&&entry.target!=null;
+      const target=hasTotal?nonNegativeNumber_(entry.target,'Ramazan hedefi'):sum;
+      if(sum>target+0.005)throw new Error(label+': kalem hedeflerinin toplamı ('+moneyText_(sum)+') icmal hedefi ('+moneyText_(target)+') aşıyor.');
+      const refType=ramadanGroupLabel_(entry&&entry.referenceType)||(ramadanExistingGroup_(existing[key])||'');
+      const current=existing[key];
+      const items=JSON.stringify(breakdown);
+      if(target<=0){if(current)rowsToDelete.push(current.row);return;}
+      if(current){sheet.getRange(current.row,2,1,11).setValues([[start,end,label,0,target,true,'Ramazan-ı Şerif hedefi',current.values[8]||new Date(),'RAMAZAN',items,refType]]);updated++;}
+      else{rowsToAdd.push([makeId_('RMZ'),start,end,label,0,target,true,'Ramazan-ı Şerif hedefi',new Date(),'RAMAZAN',items,refType]);created++;}
+    });
     if(rowsToAdd.length)appendRows_(sheet,rowsToAdd,HEADERS.referenceTargets.length);
     rowsToDelete.sort(function(a,b){return b-a;}).forEach(function(row){sheet.deleteRow(row);deleted++;});
     audit_(session.email,'KAYDEDİLDİ','Ramazan Hedefleri',startIso+' / '+endIso,created+' yeni, '+updated+' güncel, '+deleted+' silindi');
