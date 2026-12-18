@@ -55,4 +55,22 @@ assert.deepEqual(dir['YUSUF ERYİĞİT'],['PERSONEL']);assert.deepEqual(dir['AL�
 const runtime2=makeRuntime(snapshot);const b2=createBusiness(runtime2);
 const del=b2.call('saveRamadanTargets',[token,{...range,items:[{reference:'YUSUF ERYİĞİT',target:'',breakdown:{'İFTAR':0}}]}]);
 assert.equal(del.deleted,1);
-console.log(JSON.stringify({breakdownSaved:true,itemActuals:true,customItem:true,directory:true,ok:true}));
+// Listeden çıkarma kalıcıdır; hedef de düşer. Geri alma kaydı siler.
+const runtime3=makeRuntime(snapshot);const b3=createBusiness(runtime3);
+const hid=b3.call('saveRamadanTargets',[token,{...range,items:[{reference:'YUSUF ERYİĞİT',referenceType:'PERSONEL',hidden:true},{reference:'ALİ VELİ',referenceType:'İHVAN',hidden:true}]}]);
+assert.equal(hid.hidden,2);
+const rep3=b3.call('getRamadanModule',[token,range]);
+assert.deepEqual(rep3.hiddenReferences.map(x=>x.reference+'/'+x.group).sort(),['ALİ VELİ/İHVAN','YUSUF ERYİĞİT/PERSONEL']);
+assert.equal(rep3.rows.find(r=>r.reference==='YUSUF ERYİĞİT').target,0,'Çıkarılan kişinin hedefi sayılmaz.');
+const back=b3.call('saveRamadanTargets',[token,{...range,items:[{reference:'ALİ VELİ',referenceType:'İHVAN',target:'',breakdown:{}}]}]);
+assert.equal(back.deleted,1);
+assert.deepEqual(b3.call('getRamadanModule',[token,range]).hiddenReferences.map(x=>x.reference),['YUSUF ERYİĞİT']);
+// Listeler arası taşıma: hedefi olan kişi hedefiyle taşınır; hedefi olmayan kişi için liste ataması saklanır.
+const runtime4=makeRuntime(snapshot);const b4=createBusiness(runtime4);
+const mv=b4.call('saveRamadanTargets',[token,{...range,items:[{reference:'YUSUF ERYİĞİT',referenceType:'AHAVAT',move:true},{reference:'ALİ VELİ',referenceType:'PERSONEL',move:true}]}]);
+assert.equal(mv.moved,2);
+const rep4=b4.call('getRamadanModule',[token,range]);
+const ga=Object.fromEntries(rep4.groupAssignments.map(x=>[x.reference,x.group]));
+assert.equal(ga['YUSUF ERYİĞİT'],'AHAVAT');assert.equal(ga['ALİ VELİ'],'PERSONEL');
+const y4=rep4.rows.find(r=>r.reference==='YUSUF ERYİĞİT');assert.equal(y4.target,800,'Taşınan kişinin hedefi korunur.');assert.equal(y4.group,'AHAVAT');
+console.log(JSON.stringify({breakdownSaved:true,itemActuals:true,customItem:true,directory:true,hideRestore:true,moveBetweenLists:true,ok:true}));
